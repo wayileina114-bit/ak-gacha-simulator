@@ -1,6 +1,6 @@
 # 明日方舟抽卡模拟器（Arknights Gacha Simulator）
 
-![version](https://img.shields.io/badge/version-v12.49-blue) ![banners](https://img.shields.io/badge/卡池-445-orange) ![ops](https://img.shields.io/badge/干员-412-brightgreen) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![version](https://img.shields.io/badge/version-v12.50-blue) ![banners](https://img.shields.io/badge/卡池-445-orange) ![ops](https://img.shields.io/badge/干员-412-brightgreen) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 > 单文件 HTML 的明日方舟抽卡模拟器 · 自选历史卡池 · 干员立绘 · 抽卡统计 · 皮肤图鉴
 
@@ -10,7 +10,7 @@
 |------|------|
 | 🎴 卡池 | 445 个卡池：限时 / 标准 / 中坚 / 联合行动 / 定向甄选 / 中坚甄选 / 特殊 · 卡池倒计时 |
 | 🧑🚀 干员 | 412 名干员，精二立绘在线加载并本地缓存（IndexedDB），皮肤图鉴实时查询 bilibili Wiki（30天缓存秒开） |
-| 🎯 概率 | 6★ 2% 基础 · 50 抽后递增 · 100 抽必出 · 10 连保底 5★+ · 官宣 UP 规则 · 惊奇幻想夜定向选调 |
+| 🎯 概率 | 6★ 2% 基础 · 50 抽后递增 · 最晚第 99 抽必出 · 10 连保底 5★+ · 官宣 UP 规则 · 惊奇幻想夜定向选调 |
 | ⭐ 自选 UP | 定向甄选 / 中坚甄选卡池可自选 UP 干员（最少保留规则） |
 | 📊 统计 | 欧气评分（等级徽章）· 六星间隔 · UP 命中率 · 每月统计 · 每日出货 · 热力图 · 时段 · 保底总览 · 等价合成玉 · 限定图鉴完成度 · 限定/6★缺卡清单 |
 | 🧪 模拟 | 独立保底模拟（垫刀起始进度 · UP命中统计 · 10次分布 · 与真实对比），绝不污染存档 |
@@ -35,7 +35,7 @@
 ```bash
 node build_all.js    读取 data/*.json 重新生成 抽卡模拟器.html
 node fix_parser3.js （可选）从本地 PRTS 快照重新生成卡池数据
-node --test tests/featured-guarantee.test.js   验证定向选调
+node --test tests/*.test.js   验证定向选调、六星概率及存档
 ```
 
 ## 📁 目录结构

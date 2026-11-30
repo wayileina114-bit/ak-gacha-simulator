@@ -113,3 +113,53 @@ test('standalone simulation uses the same rule and does not write live state', (
   assert.equal(report.up6, 1);
   assert.equal(JSON.stringify(ctx.state), before);
 });
+
+test('six-star cap and exact forecasts agree with the unchanged draw rule', () => {
+  const { ctx } = bootstrap();
+  const approx = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, a + ' != ' + b);
+  for (let f = 0; f < 100; f++) {
+    approx(ctx.sixStarRate(f), Math.min(1, 0.02 + Math.max(0, f - 49) * 0.02));
+  }
+  assert.equal(ctx.sixGuaranteedLeft(98), 1);
+  assert.equal(ctx.sixGuaranteedLeft(0), 99);
+  approx(ctx.sixStarRate(49), 0.02);
+  approx(ctx.sixStarRate(50), 0.04);
+  approx(ctx.sixStarRate(97), 0.98);
+  assert.equal(ctx.sixStarRate(98), 1);
+  const fresh = ctx.calcPity(0, 2);
+  approx(fresh.prob, 3.96);
+  approx(fresh.exp, 0.04);
+  const soft = ctx.calcPity(49, 2);
+  approx(soft.prob, 5.92);
+  approx(soft.exp, 0.0596);
+  const forced = ctx.calcPity(98, 10);
+  assert.equal(forced.prob, 100);
+  approx(forced.exp, 1.18);
+  assert.equal(ctx.calcPity(0, 99).prob, 100);
+  assert.ok(ctx.calcPity(0, 100).exp < 4);
+});
+
+test('older saves without a history field preserve unrelated state', () => {
+  const { ctx } = bootstrap(JSON.stringify({jade:123456, theme:'gold', collection:['杏仁'], pity:{std:{fails:51,batch:[]}}}));
+  assert.equal(ctx.state.jade, 123456);
+  assert.equal(ctx.state.theme, 'gold');
+  assert.deepEqual(Array.from(ctx.state.history), []);
+  assert.deepEqual(Array.from(ctx.state.collection), ['杏仁']);
+  assert.equal(ctx.state.pity.std.fails, 51);
+  assert.equal(Object.keys(ctx.state.opCnt).length, 0);
+});
+
+test('batch rerun keeps the start pity, run count and number of pulls', () => {
+  const { ctx, b } = bootstrap();
+  const output = {}, again = {};
+  const calls = [];
+  ctx.document.getElementById = id => ({simOut:output, simMultiAgain:again})[id] ?? null;
+  ctx.simRunOnce = (_b, n, fails) => {
+    calls.push([n, fails]);
+    return {c6:0,c5:0,gaps:[],trig:0,up6:0,up5:0,pos6:[]};
+  };
+  ctx.runSimMulti(b, 100, 5, 77);
+  assert.match(output.innerHTML, /5 × 100/);
+  again.onclick();
+  assert.deepEqual(calls, Array.from({length:10}, () => [100, 77]));
+});
