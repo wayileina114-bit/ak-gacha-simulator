@@ -3,6 +3,18 @@ const fs = require('fs');
 
 const ops = JSON.parse(fs.readFileSync('data/ops_urls.json', 'utf8'));
 const banners = JSON.parse(fs.readFileSync('data/banners.json', 'utf8'));
+// 官方公告增量独立于 PRTS 快照；快照更新后按名称和开池日合并，不重复卡池。
+const overrides = JSON.parse(fs.readFileSync('data/banner_overrides.json', 'utf8'));
+for (const o of overrides.operators) {
+  const i = ops.findIndex(x => x.name === o.name);
+  if (i === -1) ops.push(o);
+  else ops[i] = { ...o, ...ops[i] };
+}
+for (const b of overrides.banners) {
+  const i = banners.findIndex(x => x.name.replace(/^【[^】]*】/, '') === b.name && x.start.slice(0, 10) === b.start.slice(0, 10));
+  if (i === -1) banners.push(b);
+  else banners[i] = { ...banners[i], ...b };
+}
 // 联动寻访池（联动限定：活动期后不复刻，获取规则与常规限定不同）
 const COLLAB_POOL_NAMES = ['进攻、防守、战术交汇','进攻、防守、战术交汇·复刻','幽境狩人','砺火成锋','砺火成锋·复刻'];
 // 联动活动赠送干员（非寻访UP，通过活动任务/关卡赠送获得）
@@ -43,12 +55,12 @@ for (const o of ops) {
   opMap[o.name] = {
     name: o.name, rarity: o.rarity, prof: o.profZh,
     nation: o.nationId || '', tag: (o.tag || '').slice(0, 60),
-    av: (o.avatar.match(/media\.prts\.wiki\/([0-9a-f]\/[0-9a-f]{2})\//) || [])[1] || '',
+    av: ((o.avatar || '').match(/media\.prts\.wiki\/([0-9a-f]\/[0-9a-f]{2})\//) || [])[1] || '',
     art: o.art || '', artV: o.artV || 2,
     gift: COLLAB_GIFT_OPS.indexOf(o.name) >= 0,
     collabOp: collabOps.has(o.name),
-    since: (po.launch && po.launch.slice(0, 10)) || sinceMap[o.name] || '',
-    gain: po.gain || '',
+    since: o.since || (po.launch && po.launch.slice(0, 10)) || sinceMap[o.name] || '',
+    gain: po.gain || o.gain || '',
     mo: moMap[o.name] || '',
   };
 }
@@ -79,7 +91,7 @@ for (const b of banners) {
   const type = b.type;
   const isCollab = COLLAB_POOL_NAMES.indexOf(b.name) >= 0;
   outBanners.push({
-    id: 'b' + (bid++),
+    id: b.id || 'b' + bid,
     name: b.name.replace(/^【[^】]*】/, ''),
     full: b.name,
     type: type,
@@ -94,7 +106,11 @@ for (const b of banners) {
     lim5: fiveAll.filter(s => s.limited && opMap[s.name] && opMap[s.name].rarity === 5).map(s => s.name),
     rate6: f6.length >= 2 ? 35 : 50,
     spark: type === 'limited' || isCollab,
+    ...(b.featuredGuarantee ? { featuredGuarantee: b.featuredGuarantee } : {}),
+    ...(b.standardPity ? { standardPity: true } : {}),
+    ...(b.startAt ? { startAt: b.startAt, endAt: b.endAt } : {}),
   });
+  if (!b.id) bid++;
 }
 
 const zjSet6 = new Set(), zjSet5 = new Set();

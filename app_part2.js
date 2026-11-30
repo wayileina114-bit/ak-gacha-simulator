@@ -70,11 +70,12 @@ var SAVE_SLOT='1';
 function slotKey(){ return SAVE_SLOT==='1'?LS_KEY:('akgacha_slot_'+SAVE_SLOT); }
 function bkKey(){ return SAVE_SLOT==='1'?'akgacha_backup':('akgacha_backup_'+SAVE_SLOT); }
 function bkTKey(){ return SAVE_SLOT==='1'?'akgacha_backup_t':('akgacha_backup_t_'+SAVE_SLOT); }
-function defaultState(){ return { cur:null, jade:60000, theme:'default', pity:{}, spark:{}, sel:{}, cnt:{}, opCnt:{}, fav:{}, favOps:{}, wish:[], history:[], collection:[], sparkEx:0, claimed:{} }; }
+function defaultState(){ return { cur:null, jade:60000, theme:'default', pity:{}, featuredPity:{}, spark:{}, sel:{}, cnt:{}, opCnt:{}, fav:{}, favOps:{}, wish:[], history:[], collection:[], sparkEx:0, claimed:{} }; }
 function normalizeState(s){
   if(!s||typeof s!=='object')return defaultState();
   if(typeof s.jade!=='number')s.jade=60000;
   if(!s.pity||typeof s.pity!=='object')s.pity={};
+  if(!s.featuredPity||typeof s.featuredPity!=='object'||Array.isArray(s.featuredPity))s.featuredPity={};
   if(!s.spark||typeof s.spark!=='object')s.spark={};
   if(!s.sel||typeof s.sel!=='object')s.sel={};
   if(!s.cnt||typeof s.cnt!=='object')s.cnt={};
@@ -144,7 +145,32 @@ var AV_CACHE={};
 function avUrl(o){ if(!o)return ''; if(AV_CACHE[o.name]!==undefined)return AV_CACHE[o.name]; return AV_CACHE[o.name]=o.av?('https://media.prts.wiki/'+o.av+'/'+encodeURIComponent('头像_'+o.name+'.png')):(o.art||''); }
 var ART_CACHE={};
 function opArtT(o){ if(!o)return ''; var k=o.name+':'+(o.artV||2); if(ART_CACHE[k])return ART_CACHE[k]; return ART_CACHE[k]=thumbOf(o.art,o.name,'skin 0 '+(o.artV||2)+'.png',480)||o.art||avUrl(o); }
-function pityKey(b){ if(isSelect(b))return b.id+':'+selKey(b); return b.type==='standard'?'std':(b.type==='zhongjian'?'zj':b.id); }
+function pityKey(b){ if(isSelect(b))return b.id+':'+selKey(b); return (b.type==='standard'||b.standardPity)?'std':(b.type==='zhongjian'?'zj':b.id); }
+// 定向选调只变更六星身份，不影响抽到六星的概率；每个卡池独立且仅触发一次。
+function featuredTarget(b){ return b.featuredGuarantee>0&&b.six.length===1?b.six[0]:null; }
+function featuredProgress(b, store){
+  var v=store[b.id];
+  return v&&typeof v==='object'?v:{misses:0,used:false};
+}
+function applyFeaturedGuarantee(b,store,rar,op){
+  var target=featuredTarget(b);
+  if(!target)return op;
+  var progress=featuredProgress(b,store);
+  if(progress.used===true)return op;
+  if(rar===6&&progress.misses>=b.featuredGuarantee){
+    store[b.id]={misses:0,used:true};
+    return target;
+  }
+  store[b.id]={misses:rar===6&&op===target?0:Math.min(b.featuredGuarantee,(Number(progress.misses)||0)+1),used:false};
+  return op;
+}
+function featuredProgressText(b,store){
+  var target=featuredTarget(b); if(!target)return '';
+  var p=featuredProgress(b,store);
+  if(p.used)return '定向选调：本池已触发（仅一次）';
+  if(p.misses>=b.featuredGuarantee)return '定向选调：下一个 6★ 必为 '+target;
+  return '定向选调：连续 '+Math.max(0,Number(p.misses)||0)+' / '+b.featuredGuarantee+' 抽未获得 '+target+'（达到后下一个 6★ 必为该干员）';
+}
 function calcPity(fails,n){
   var pNo=1, exp=0, i, p;
   for(i=1;i<=n;i++){
@@ -345,6 +371,7 @@ function pullOne(b){
   else if(rar===5){ op=pick5(b); st.fails++; }
   else if(rar===4){ op=pick4(); st.fails++; }
   else{ op=pick3(); st.fails++; }
+  op=applyFeaturedGuarantee(b,state.featuredPity,rar,op);
   st.batch.push(rar);
   if(st.batch.length===10)st.batch=[];
   if(b.spark)state.spark[b.id]=(state.spark[b.id]||0)+1;
@@ -366,6 +393,8 @@ function copyBannerInfo(b){
   var cf=(state.pity[pityKey(b)]||{fails:0}).fails;
   var ups4=b.four&&b.four.length?b.four.map(function(n){var o=opOf(n);return o?o.name:n;}).slice(0,3).join('、'):'无';
   var text=['【卡池信息】'+b.full,'时间：'+b.start+' ~ '+b.end,'类型：'+b.label,'UP 6★：'+ups6,'UP 5★：'+ups5,'UP 4★：'+ups4,'出率：6★2%（保底100抽）· 5★8% · 十连保底5★','当前保底：已抽 '+cf+' 抽 · 还剩 '+Math.max(0,100-cf)+' 抽必出'].join(NL);
+  var featuredNote=featuredProgressText(b,state.featuredPity);
+  if(featuredNote)text+=NL+featuredNote;
   var ta=document.createElement('textarea');
   ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
   document.body.appendChild(ta); ta.select();
@@ -412,9 +441,22 @@ var B_SEL_CACHE={};
 function buildBStat(){ B_STAT={}; B_SEL_CACHE={}; var hi5; for(hi5=0;hi5<state.history.length;hi5++){ var hh5=state.history[hi5]; if(!hh5||!hh5.bid)continue; if(!B_STAT[hh5.bid])B_STAT[hh5.bid]={n:0,s6:0}; B_STAT[hh5.bid].n++; if(hh5.rar===6)B_STAT[hh5.bid].s6++; var kk5=hh5.bid+'|'+(hh5.sel||''); if(!B_SEL_CACHE[kk5])B_SEL_CACHE[kk5]={n:0,s6:0}; B_SEL_CACHE[kk5].n++; if(hh5.rar===6)B_SEL_CACHE[kk5].s6++; } }
 var B_STAT_VER=-1;
 var BS_CACHE={d:'',m:{}};
+function bannerStartMs(b){ return Date.parse(b.startAt||b.start+'T04:00:00'); }
+function bannerEndMs(b){ return Date.parse(b.endAt||b.end+'T03:59:59'); }
+function bannerActiveOn(b,day,now){
+  return b.startAt?(now>=bannerStartMs(b)&&now<=bannerEndMs(b)):(b.start<=day&&b.end>=day);
+}
 function bannerStatus(b){
   try{
     var d=new Date();
+    // 明确包含时区的公告须按实际时刻判断，避免旧有按日缓存跨过开池时刻。
+    if(b&&b.startAt){
+      var now=d.getTime(), start=bannerStartMs(b), end=bannerEndMs(b);
+      if(now>end)return {s:'ended',txt:'已结束'};
+      var soon=now<start, left=(soon?start:end)-now, dleft=Math.ceil(left/86400000);
+      var leftText=dleft>=2?dleft+' 天':Math.max(1,Math.ceil(left/3600000))+' 小时';
+      return soon?{s:'soon',txt:'🔜 '+leftText+'后开启',days:dleft}:{s:'active',txt:'⏳ 剩 '+leftText,days:dleft};
+    }
     var today=d.getFullYear()+'-'+(d.getMonth()<9?'0':'')+(d.getMonth()+1)+'-'+(d.getDate()<10?'0':'')+d.getDate();
     if(b&&b.id&&BS_CACHE.d===today&&BS_CACHE.m[b.id]!==undefined)return BS_CACHE.m[b.id];
     if(BS_CACHE.d!==today)BS_CACHE={d:today,m:{}};
@@ -446,14 +488,14 @@ function renderBannerList(){
   var savedBl0=isMobile()&&list?(list.scrollTop||0):0;
   if(B_STAT_VER!==state.history.length){ B_STAT_VER=state.history.length; buildBStat(); }
   var yf=$('yearChips')._v, tf=$('typeChips')._v, q=($('searchBox').value||'').trim();
-  var maxStart=getMaxStart();
+  var maxStart=getMaxStart(), nowB=Date.now();
   var todayStrB=(function(){ var d2b=new Date(); return d2b.getFullYear()+'-'+(d2b.getMonth()<9?'0':'')+(d2b.getMonth()+1)+'-'+(d2b.getDate()<10?'0':'')+d2b.getDate(); })();
   var matched=[];
   for(i=0;i<bs.length;i++){
     b=bs[i];
     if(yf!=='all'&&b.year!==yf)continue;
     if(tf==='fav'){ if(!state.fav[b.id])continue; }
-    else if(tf==='active'){ if(!(b.start<=todayStrB&&b.end>=todayStrB))continue; }
+    else if(tf==='active'){ if(!(bannerActiveOn(b,todayStrB,nowB)))continue; }
     else if(tf!=='all'&&b.type!==tf)continue;
     if(q){
       if(B_SEARCH===null){ B_SEARCH=[]; var bi3; for(bi3=0;bi3<DATA.banners.length;bi3++)B_SEARCH.push(bannerHay(DATA.banners[bi3])); }
@@ -462,7 +504,7 @@ function renderBannerList(){
     matched.push(b);
   }
   matched.sort(function(a,b2){
-    var aAct=a.start<=todayStrB&&a.end>=todayStrB?1:0, bAct=b2.start<=todayStrB&&b2.end>=todayStrB?1:0;
+    var aAct=bannerActiveOn(a,todayStrB,nowB)?1:0, bAct=bannerActiveOn(b2,todayStrB,nowB)?1:0;
     if(aAct!==bAct)return bAct-aAct;
     var fa=state.fav[a.id]?1:0, fb=state.fav[b2.id]?1:0;
     if(fa!==fb)return fb-fa;
@@ -471,7 +513,7 @@ function renderBannerList(){
   var showN=Math.min(matched.length,BL_N);
   for(i=0;i<showN;i++){
     b=matched[i];
-    html.push('<div class="bcard'+(state.cur===b.id?' on':'')+((b.start<=todayStrB&&b.end>=todayStrB)?' active':'')+'" data-id="'+b.id+'">');
+    html.push('<div class="bcard'+(state.cur===b.id?' on':'')+((bannerActiveOn(b,todayStrB,nowB))?' active':'')+'" data-id="'+b.id+'">');
     html.push('<div class="thumb">');
     var shown=b.six.slice(0,2);
     if(i<40){ for(var j=0;j<shown.length;j++){ var o=opOf(shown[j]); if(o)html.push('<img loading="lazy" src="'+esc(avUrl(o))+'" alt="" onerror="this.remove()"/>'); }
@@ -480,8 +522,8 @@ function renderBannerList(){
     var cnt=(state.cnt||{})[b.id]||0;
     var bs2=B_STAT&&B_STAT[b.id];
     var bst3=bannerStatus(b);
-    html.push('<div class="sub">'+esc(b.start)+' ~ '+esc(b.end)+(bst3.txt?' · <span class="bst '+bst3.s+'">'+esc(bst3.txt)+'</span>':'')+(cnt>0?' · 已抽 <b style="color:var(--gold)">'+cnt+'</b> 抽':'<span class="np-badge">未抽</span>')+(bs2&&bs2.n>0&&bs2.s6>0?' · 6★率 <b style="color:#ff6e6e">'+(bs2.s6/bs2.n*100).toFixed(1)+'%</b>':'')+'</div></div>');
-        if(b.start<=todayStrB&&b.end>=todayStrB&&b.end>b.start){ var pN2=Date.now(), pS2=new Date(b.start+'T04:00:00').getTime(), pE2=new Date(b.end+'T03:59:59').getTime(); if(pE2>pS2){ var pp2=Math.max(3,Math.min(100,Math.round((pN2-pS2)/(pE2-pS2)*100))); html.push('<div class="bc-prog"><i style="width:'+pp2+'%"></i></div>'); } }
+    html.push('<div class="sub">'+esc(b.startAt?b.startAt.slice(0,16).replace('T',' ')+' UTC+8':b.start)+' ~ '+esc(b.endAt?b.endAt.slice(0,16).replace('T',' ')+' UTC+8':b.end)+(bst3.txt?' · <span class="bst '+bst3.s+'">'+esc(bst3.txt)+'</span>':'')+(cnt>0?' · 已抽 <b style="color:var(--gold)">'+cnt+'</b> 抽':'<span class="np-badge">未抽</span>')+(bs2&&bs2.n>0&&bs2.s6>0?' · 6★率 <b style="color:#ff6e6e">'+(bs2.s6/bs2.n*100).toFixed(1)+'%</b>':'')+'</div></div>');
+        if(bannerActiveOn(b,todayStrB,nowB)&&b.end>b.start){ var pN2=nowB, pS2=bannerStartMs(b), pE2=bannerEndMs(b); if(pE2>pS2){ var pp2=Math.max(3,Math.min(100,Math.round((pN2-pS2)/(pE2-pS2)*100))); html.push('<div class="bc-prog"><i style="width:'+pp2+'%"></i></div>'); } }
     html.push('</div>');
   }
   if(!matched.length)html.push('<div class="notice" style="padding:16px;text-align:center">没有符合条件的卡池，试试其他筛选或搜索</div>');
@@ -632,7 +674,7 @@ function bannerInfoHtml(b){
   }
   h.push('</div>');
   if(b.start&&b.end){
-    var tN2=Date.now(), tS2=new Date(b.start+'T04:00:00').getTime(), tE2=new Date(b.end+'T03:59:59').getTime();
+    var tN2=Date.now(), tS2=bannerStartMs(b), tE2=bannerEndMs(b);
     if(tN2>=tS2&&tN2<=tE2&&tE2>tS2){
       var pct2=Math.max(3,Math.min(100,Math.round((tN2-tS2)/(tE2-tS2)*100)));
       h.push('<div class="pool-prog"><div class="pp-bar"><i style="width:'+pct2+'%"></i></div><div class="pp-txt"><span>📅 '+b.start+' 开启</span><span style="color:var(--gold)">进行中 '+pct2+'%</span><span>'+b.end+' 结束</span></div></div>');
@@ -658,6 +700,8 @@ function bannerInfoHtml(b){
   if(b.limitedSix.length)h.push(' · 限定干员：<b>'+b.limitedSix.map(esc).join('、')+'</b>');
   if(b.spark)h.push(' · '+(b.collab?'120':'300')+'抽可免费领取当期'+(b.collab?'联动':'限定')+' · 300抽可兑换'+(b.collab?'联动干员':'限定干员'));
   h.push('</div>');
+  var fgNote=featuredProgressText(b,state.featuredPity);
+  if(fgNote)h.push('<div id="featuredProgress" class="notice">'+esc(fgNote)+'</div>');
   var st0=state.pity[pityKey(b)]||{fails:0};
   if(st0.fails>=90)h.push('<div class="pityurgent">🚨 已接近保底！当前 '+st0.fails+' 抽，最多再 '+Math.max(0,100-st0.fails)+' 抽必出 6★</div>');
   h.push('<div class="pitybar"><div class="pbar"><i style="width:'+Math.min(100,st0.fails)+'%"></i></div><span>6★保底进度：已抽 <b>'+st0.fails+'</b> / 100（还剩 <b>'+(100-st0.fails)+'</b> 抽必出）</span></div>');
@@ -734,7 +778,7 @@ function renderBannerInfo(){
     var pre6=b.six.slice(0,2), pj;
     for(pj=0;pj<pre6.length;pj++){ var po6=opOf(pre6[pj]); if(po6){ var pim=new Image(); pim.src=opArtT(po6); } }
   }
-  var brp=$('btnResetPity'); if(brp)brp.onclick=function(){ state.pity[pityKey(b)]={fails:0,batch:[]}; save(); renderBannerInfo(); renderStats(); toast('已重置「'+esc(b.full)+'」的保底'); };
+  var brp=$('btnResetPity'); if(brp)brp.onclick=function(){ state.pity[pityKey(b)]={fails:0,batch:[]}; delete state.featuredPity[b.id]; save(); renderBannerInfo(); renderStats(); toast('已重置「'+esc(b.full)+'」的保底'); };
   var bcb=$('btnCopyBanner'); if(bcb)bcb.onclick=function(){ copyBannerInfo(b); };
   var bp=$('btnPool'); if(bp)bp.onclick=openPoolModal;
   var bos=$('btnOpenSel'); if(bos)bos.onclick=function(){ openSelModal(b); };
@@ -1388,7 +1432,7 @@ function simulatePull(){
   if(isSelect(b)){ var sChkS=getSel(b); if(sChkS.six.length<minSel(b,6)||sChkS.five.length<minSel(b,5)){ toast('选不满不能抽：至少需 '+minSel(b,6)+' 位6★ + '+minSel(b,5)+' 位5★'); openSelModal(b); return; } }
   var selHint=isSelect(b)?(' · 当前选择 '+esc(selShort(selKey(b)))):'';
   var h=['<h4 class="sect" style="margin-top:0">🧪 模拟抽卡 · '+esc(b.full)+selHint+'</h4>'];
-  h.push('<div class="notice">在独立保底进度上模拟 N 抽，展示 6★ 分布与保底触发情况，不影响真实存档与统计</div>');
+  h.push('<div class="notice">在独立保底进度上模拟 N 抽，展示 6★ 分布与保底触发情况，不影响真实存档与统计</div>'+(featuredTarget(b)?'<div class="notice">定向选调从 0 抽独立计算；起始保底只影响 6★ 出率。</div>':'')+'');
   h.push('<div class="controls" style="margin-bottom:8px"><span class="notice">模拟抽数：</span><select id="simN"><option value="100">100</option><option value="500">500</option><option value="1000" selected>1000</option><option value="5000">5000</option></select><span class="notice">模拟次数：</span><select id="simT"><option value="5">5次</option><option value="10" selected>10次</option><option value="20">20次</option><option value="50">50次</option></select><span class="notice">起始保底：</span><input id="simStart" type="number" min="0" max="99" value="0" style="width:64px;background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:6px 8px;font-size:13px"/><span class="notice">抽（垫刀）</span><button class="mini-btn" id="simGo">开始模拟</button><button class="mini-btn" id="simMulti">📊 模拟10次统计</button></div><div id="simOut"></div>');
   $('mBody').innerHTML=h.join('');
   openModalBox();
@@ -1397,20 +1441,23 @@ function simulatePull(){
   var sm2=$('simMulti'); if(sm2)sm2.onclick=function(){ runSimMulti(b, parseInt($('simN').value,10)||1000, parseInt($('simT')?$('simT').value:'10',10)||10, simStartV()); };
 }
 function simRunOnce(b, n, startFails){
-  var sb={col:state.collection.slice(), got6:false, sel:{}};
+  var sb={col:state.collection.slice(), got6:false, sel:{}, featuredPity:{}};
   var realSel=state.sel[b.id];
   if(isSelect(b)&&realSel){ sb.sel[b.id]={six:(realSel.six||[]).slice(), five:(realSel.five||[]).slice()}; }
   var st={fails:Math.min(99,Math.max(0,startFails||0)),batch:[]}, c6=0,c5=0,gaps=[],trig=0,up6=0,up5=0,pos6=[],i,j2,rar,op;
   for(i=0;i<n;i++){
+    op=undefined;
     var p6=Math.min(0.02+Math.max(0,st.fails-49)*0.02,1);
     if(st.batch.length===9){
       var has5=false;
       for(j2=0;j2<st.batch.length;j2++){ if(st.batch[j2]>=5)has5=true; }
       rar=has5?rollRar(p6):(Math.random()<p6?6:5);
     }else rar=rollRar(p6);
-    if(rar===6){ c6++; if(st.fails>=98)trig++; gaps.push(st.fails+1); pos6.push(i+1); st.fails=0; op=simPick6(b,sb); if(isUp6SB(b,op,sb))up6++; }
+    if(rar===6){ c6++; if(st.fails>=98)trig++; gaps.push(st.fails+1); pos6.push(i+1); st.fails=0; op=simPick6(b,sb); }
     else if(rar===5){ c5++; st.fails++; op=simPick5(b,sb); if(isUp5SB(b,op,sb))up5++; }
     else st.fails++;
+    op=applyFeaturedGuarantee(b,sb.featuredPity,rar,op);
+    if(rar===6&&isUp6SB(b,op,sb))up6++;
     st.batch.push(rar);
     if(st.batch.length===10)st.batch=[];
   }
@@ -2991,7 +3038,7 @@ function openAbout(){
   var cu=$('btnChkUpd'); if(cu)cu.onclick=function(){ checkUpdate($('chkUpdOut')); };
   var al=$('aboutLog');
   if(al){
-    var logTxt=['<b>v12.48</b> 4★抽卡池排除赠送/兑换干员(罗小黑·断罪者等不再可抽)','<b>v12.47</b> 手机端抽屉被遮罩盖住修复(app stacking context 截断 z-index)','<b>v12.46</b> 修复模组数据提取(==模组==三级子节+旧缓存作废)','<b>v12.45</b> 修复图鉴模组数据缺失(适配PRTS模组模板+缓存补全)','<b>v12.44</b> 手机端卡池点击修复(卡片级绑定+移除渲染合成层)','<b>v12.40</b> 卡池数据全面对齐PRTS · 修复轮换池错位与命名','<b>v12.39</b> 同步PRTS干员上线/获取方式 · 修复手机端卡池列表','<b>v12.38</b> 全池20万抽验证 · 修复UP概率与受限池池底','<b>v12.37</b> 卡池同步PRTS · 活动赠送干员不可抽','<b>v12.36</b> 模拟保底计数修复 · 抽屉不弹键盘 · 切换反馈','<b>v12.35</b> 复制卡池信息 · About功能一览完善','<b>v12.34</b> 对比技能天赋 · 数据日期修复 · 正则预编译','<b>v12.33</b> 无障碍aria标签 · chips选中态 · 焦点环','<b>v12.32</b> 成就扩充4项 · 成就缓存键修复 · 已完成置顶','<b>v12.31</b> 材料综合最优 · About版本动态 · 保底键体检','<b>v12.30</b> 成就卡直达 · 保底键体检 · 悬停样式','<b>v12.29</b> 保底一览状态徽章 · 更新日志补齐','<b>v12.28</b> 技能材料合计 · 再来按钮修复 · 估算缓存','<b>v12.27</b> 抽卡后进度刷新 · 最近出货 · 成就摘要缓存','<b>v12.26</b> 本池缺卡汇总 · 复制范围一致 · 拥有判定缓存','<b>v12.25</b> 检查更新 · 版本比较修复 · 绯红主题','<b>v12.24</b> 卡池未拥有筛选 · 汇总 · 拥有判定优化','<b>v12.23</b> 图鉴阵营分组 · 掉落章节内排序 · 章节最优徽章','<b>v12.22</b> 跳过抽卡动画 · 定时器裁剪 · 脉冲按钮','<b>v12.21</b> 基建误报修复 · 掉落章节分组 · 最优徽章','<b>v12.20</b> 随机卡池跟随筛选 · 活动进度条 · 预测防抖','<b>v12.19</b> 理智估算 · 筛选CSV间隔修复 · 估算徽章','<b>v12.18</b> 存档体检 · 心愿单清理 · 体检样式','<b>v12.17</b> 多模拟合并点阵 · 心愿单计数修复 · 稀有度行样式','<b>v12.16</b> 成就扩充 · 历史过滤提速 · 成就辉光','<b>v12.15</b> 导出本地日期 · 详情单循环 · 未抽角标','<b>v12.14</b> 出货点阵图 · 筛选重置修复 · 材料推荐缓存','<b>v12.13</b> 主题槽位污染修复 · 出货日历 · 图鉴离屏渲染','<b>v12.12</b> 卡池进行中过滤 · 模拟次数选择 · 更新日志卡片化','<b>v12.11</b> 存档多槽位 · 统计聚合缓存 · 心愿单排序','<b>v12.10</b> 统计欧气范围一致 · 多模拟间隔分布 · 卡池进度条','<b>v12.09</b> 图鉴批量心愿单 · 掉落分段解析 · 图片异步解码','<b>v12.08</b> 模拟保底分布图 · 复制范围标注 · 规则卡片化','<b>v12.07</b> 统计范围切换 · 走势标注修正 · 选中态按钮','<b>v12.06</b> 详情出生年月身高编号 · ?快捷键 · Wiki标题渐变','<b>v12.05</b> 详情种族画师声优 · 类型空提示 · 标题渐变','<b>v12.04</b> 复制筛选记录 · 主题持久化 · 心愿清理','<b>v12.03</b> 限定图鉴进度 · 预加载去重','<b>v12.02</b> 紫夜主题 · 主题归一化 · 图标缓存','<b>v12.01</b> 报告出货时段 · 图表卡片化','<b>v12.00</b> 报告保底间隔分布 · 保底触发统计 · 图表动画','<b>v11.99</b> 材料配方全链分解 · 循环防护 · 紧凑节点','<b>v11.98</b> 配方表清理 · 成就计算合并 · 掉落分类徽章','<b>v11.97</b> 每日自动备份 · 批量保存提速 · 分数渐变','<b>v11.96</b> 编号子节兼容 · 掉落排序 · 最优高亮','<b>v11.95</b> 模组数据修复 · 头像缓存 · 类型徽章','<b>v11.94</b> 无障碍标签 · 动画暂停 · 抽卡按钮焕新','<b>v11.93</b> 上限提示 · 低数据模式 · 成就描边','<b>v11.92</b> 刘海安全区 · 键盘省绘制 · 按压反馈','<b>v11.91</b> 长按防误触 · 预加载限量 · 底栏渐变','<b>v11.90</b> 大图双击缩放 · 合成层收敛 · OLED深色','<b>v11.89</b> 回弹控制 · 翻牌加速 · 高对比模式','<b>v11.88</b> 防电话误识别 · 列表离屏渲染 · 横屏适配','<b>v11.87</b> 抽屉滚动记忆 · 模态绘制隔离 · 章节吸附','<b>v11.86</b> 视口声明完善 · 抽屉合成层 · 超窄屏两列','<b>v11.85</b> 减少动画降级 · 44px热区 · 网格离屏','<b>v11.84</b> 键盘弹起避让 · 离屏渲染 · 六星横幅横滚','<b>v11.83</b> 保底浮标避让 · 动画合成层 · 触控尺寸','<b>v11.82</b> 手机端防缩放 · 触摸优化 · 安全区适配','<b>v11.81</b> 战绩即时刷新 · 自选缓存 · 抽卡按钮光晕','<b>v11.80</b> 对比chip语义 · 稀有度分组 · 自选标题强调','<b>v11.79</b> 对比同名拦截 · 建议索引缓存 · 职业标签','<b>v11.78</b> 预加载单次请求 · 井选择分页 · 统计数字渐变','<b>v11.77</b> 统计页单遍聚合 · 井兑换快照校验 · 图表行悬停','<b>v11.76</b> 抽到6★顺序修正 · 图鉴排序提速 · 成就悬停','<b>v11.75</b> 历史筛选零污染 · 筛选结果缓存 · 日期胶囊','<b>v11.74</b> 皮肤图片失败占位 · 滑动窗口统计 · 热力图悬停','<b>v11.73</b> 跨期新干员修正 · 卡池状态缓存 · 语音美化','<b>v11.72</b> 历史标签 · 列表缓存 · 行悬停','<b>v11.71</b> 开启倒计时小时 · 关卡缓存 · Wiki美化','<b>v11.70</b> 模拟自选池拦截 · 空池防护 · 当前池高亮','<b>v11.69</b> 概率提示可见 · jsonp超时 · 输入聚焦','<b>v11.68</b> 运势每日固定 · 章节缓存 · 标题渐变','<b>v11.67</b> 清空重置领取 · 批量性能 · 卡片美化','<b>v11.66</b> 倒计时小时 · 皮肤缓存 · 美化','<b>v11.65</b> 删除动态皮肤数量显示','<b>v11.64</b> 真实掉率比值 · 删除真实记录','<b>v11.63</b> 删除不存在材料','<b>v11.62</b> 材料列表清理 · 兜底两字','<b>v11.61</b> 材料图标本地嵌入 · 离线可用','<b>v11.60</b> 材料实时快速失败 · PRTS冷却','<b>v11.59</b> 时装回廊动态角标 · 功能体检','<b>v11.58</b> 限定归类修正 · 兑换计入统计','<b>v11.57</b> 代理链扩充至8重 · 皮肤注释清理','<b>v11.56</b> 模拟等价消耗 · 详情皮肤数','<b>v11.55</b> 立绘画廊职业筛选 · 计数','<b>v11.54</b> 井兑换规则修正 · 联动文案','<b>v11.53</b> 成就扩充（联动/井中月/六星军团）','<b>v11.52</b> 关于面板更新 · 时装回廊统计','<b>v11.51</b> Wiki连通性检测 · 关于面板优化','<b>v11.50</b> 养成材料逐项推荐 · 皮肤泄漏/范围修复','<b>v11.49</b> 材料刷取查询重做 · 真图标','<b>v11.48</b> Wiki同步六重回退 · 进度提示','<b>v11.47</b> Wiki返回按钮 · 材料PRTS链接','<b>v11.46</b> 材料图标彩色兜底','<b>v11.45</b> 材料入口去重 · 图标重试','<b>v11.44</b> 皮肤懒加载缓存 · 时装角标','<b>v11.43</b> 特性行 · 时装列表','<b>v11.42</b> 联动池300井','<b>v11.41</b> 手机端卡池列表可滑动','<b>v11.40</b> Wiki整页获取 · 五重回退','<b>v11.37</b> 各卡池6★率排行 · 模拟vs真实对比','<b>v11.36</b> 历史筛选导出 · 手机端优化','<b>v11.35</b> 报告环比对比 · 异常干员防护','<b>v11.34</b> 模拟存档隔离修复 · 垫刀模拟','<b>v11.33</b> 模拟UP命中统计','<b>v11.32</b> 图鉴排序增强 · 快捷键扩充','<b>v11.31</b> 存档导入升级（文件拖拽+备份恢复）','<b>v11.30</b> 模拟10次统计 · 源石绿主题','<b>v11.29</b> 卡池倒计时 · 成就扩充至22项','<b>v11.28</b> 干员对比工具 · 皮肤图鉴缓存','<b>v11.27</b> 档案解析修复 · 搜索候选 · 并行预加载','<b>v11.26</b> Wiki引用重构（队列+分节缓存）'].join('<br/>');
+    var logTxt=['<b>v12.49</b> 新增惊奇幻想夜 · 修复定向选调保底','<b>v12.48</b> 4★抽卡池排除赠送/兑换干员(罗小黑·断罪者等不再可抽)','<b>v12.47</b> 手机端抽屉被遮罩盖住修复(app stacking context 截断 z-index)','<b>v12.46</b> 修复模组数据提取(==模组==三级子节+旧缓存作废)','<b>v12.45</b> 修复图鉴模组数据缺失(适配PRTS模组模板+缓存补全)','<b>v12.44</b> 手机端卡池点击修复(卡片级绑定+移除渲染合成层)','<b>v12.40</b> 卡池数据全面对齐PRTS · 修复轮换池错位与命名','<b>v12.39</b> 同步PRTS干员上线/获取方式 · 修复手机端卡池列表','<b>v12.38</b> 全池20万抽验证 · 修复UP概率与受限池池底','<b>v12.37</b> 卡池同步PRTS · 活动赠送干员不可抽','<b>v12.36</b> 模拟保底计数修复 · 抽屉不弹键盘 · 切换反馈','<b>v12.35</b> 复制卡池信息 · About功能一览完善','<b>v12.34</b> 对比技能天赋 · 数据日期修复 · 正则预编译','<b>v12.33</b> 无障碍aria标签 · chips选中态 · 焦点环','<b>v12.32</b> 成就扩充4项 · 成就缓存键修复 · 已完成置顶','<b>v12.31</b> 材料综合最优 · About版本动态 · 保底键体检','<b>v12.30</b> 成就卡直达 · 保底键体检 · 悬停样式','<b>v12.29</b> 保底一览状态徽章 · 更新日志补齐','<b>v12.28</b> 技能材料合计 · 再来按钮修复 · 估算缓存','<b>v12.27</b> 抽卡后进度刷新 · 最近出货 · 成就摘要缓存','<b>v12.26</b> 本池缺卡汇总 · 复制范围一致 · 拥有判定缓存','<b>v12.25</b> 检查更新 · 版本比较修复 · 绯红主题','<b>v12.24</b> 卡池未拥有筛选 · 汇总 · 拥有判定优化','<b>v12.23</b> 图鉴阵营分组 · 掉落章节内排序 · 章节最优徽章','<b>v12.22</b> 跳过抽卡动画 · 定时器裁剪 · 脉冲按钮','<b>v12.21</b> 基建误报修复 · 掉落章节分组 · 最优徽章','<b>v12.20</b> 随机卡池跟随筛选 · 活动进度条 · 预测防抖','<b>v12.19</b> 理智估算 · 筛选CSV间隔修复 · 估算徽章','<b>v12.18</b> 存档体检 · 心愿单清理 · 体检样式','<b>v12.17</b> 多模拟合并点阵 · 心愿单计数修复 · 稀有度行样式','<b>v12.16</b> 成就扩充 · 历史过滤提速 · 成就辉光','<b>v12.15</b> 导出本地日期 · 详情单循环 · 未抽角标','<b>v12.14</b> 出货点阵图 · 筛选重置修复 · 材料推荐缓存','<b>v12.13</b> 主题槽位污染修复 · 出货日历 · 图鉴离屏渲染','<b>v12.12</b> 卡池进行中过滤 · 模拟次数选择 · 更新日志卡片化','<b>v12.11</b> 存档多槽位 · 统计聚合缓存 · 心愿单排序','<b>v12.10</b> 统计欧气范围一致 · 多模拟间隔分布 · 卡池进度条','<b>v12.09</b> 图鉴批量心愿单 · 掉落分段解析 · 图片异步解码','<b>v12.08</b> 模拟保底分布图 · 复制范围标注 · 规则卡片化','<b>v12.07</b> 统计范围切换 · 走势标注修正 · 选中态按钮','<b>v12.06</b> 详情出生年月身高编号 · ?快捷键 · Wiki标题渐变','<b>v12.05</b> 详情种族画师声优 · 类型空提示 · 标题渐变','<b>v12.04</b> 复制筛选记录 · 主题持久化 · 心愿清理','<b>v12.03</b> 限定图鉴进度 · 预加载去重','<b>v12.02</b> 紫夜主题 · 主题归一化 · 图标缓存','<b>v12.01</b> 报告出货时段 · 图表卡片化','<b>v12.00</b> 报告保底间隔分布 · 保底触发统计 · 图表动画','<b>v11.99</b> 材料配方全链分解 · 循环防护 · 紧凑节点','<b>v11.98</b> 配方表清理 · 成就计算合并 · 掉落分类徽章','<b>v11.97</b> 每日自动备份 · 批量保存提速 · 分数渐变','<b>v11.96</b> 编号子节兼容 · 掉落排序 · 最优高亮','<b>v11.95</b> 模组数据修复 · 头像缓存 · 类型徽章','<b>v11.94</b> 无障碍标签 · 动画暂停 · 抽卡按钮焕新','<b>v11.93</b> 上限提示 · 低数据模式 · 成就描边','<b>v11.92</b> 刘海安全区 · 键盘省绘制 · 按压反馈','<b>v11.91</b> 长按防误触 · 预加载限量 · 底栏渐变','<b>v11.90</b> 大图双击缩放 · 合成层收敛 · OLED深色','<b>v11.89</b> 回弹控制 · 翻牌加速 · 高对比模式','<b>v11.88</b> 防电话误识别 · 列表离屏渲染 · 横屏适配','<b>v11.87</b> 抽屉滚动记忆 · 模态绘制隔离 · 章节吸附','<b>v11.86</b> 视口声明完善 · 抽屉合成层 · 超窄屏两列','<b>v11.85</b> 减少动画降级 · 44px热区 · 网格离屏','<b>v11.84</b> 键盘弹起避让 · 离屏渲染 · 六星横幅横滚','<b>v11.83</b> 保底浮标避让 · 动画合成层 · 触控尺寸','<b>v11.82</b> 手机端防缩放 · 触摸优化 · 安全区适配','<b>v11.81</b> 战绩即时刷新 · 自选缓存 · 抽卡按钮光晕','<b>v11.80</b> 对比chip语义 · 稀有度分组 · 自选标题强调','<b>v11.79</b> 对比同名拦截 · 建议索引缓存 · 职业标签','<b>v11.78</b> 预加载单次请求 · 井选择分页 · 统计数字渐变','<b>v11.77</b> 统计页单遍聚合 · 井兑换快照校验 · 图表行悬停','<b>v11.76</b> 抽到6★顺序修正 · 图鉴排序提速 · 成就悬停','<b>v11.75</b> 历史筛选零污染 · 筛选结果缓存 · 日期胶囊','<b>v11.74</b> 皮肤图片失败占位 · 滑动窗口统计 · 热力图悬停','<b>v11.73</b> 跨期新干员修正 · 卡池状态缓存 · 语音美化','<b>v11.72</b> 历史标签 · 列表缓存 · 行悬停','<b>v11.71</b> 开启倒计时小时 · 关卡缓存 · Wiki美化','<b>v11.70</b> 模拟自选池拦截 · 空池防护 · 当前池高亮','<b>v11.69</b> 概率提示可见 · jsonp超时 · 输入聚焦','<b>v11.68</b> 运势每日固定 · 章节缓存 · 标题渐变','<b>v11.67</b> 清空重置领取 · 批量性能 · 卡片美化','<b>v11.66</b> 倒计时小时 · 皮肤缓存 · 美化','<b>v11.65</b> 删除动态皮肤数量显示','<b>v11.64</b> 真实掉率比值 · 删除真实记录','<b>v11.63</b> 删除不存在材料','<b>v11.62</b> 材料列表清理 · 兜底两字','<b>v11.61</b> 材料图标本地嵌入 · 离线可用','<b>v11.60</b> 材料实时快速失败 · PRTS冷却','<b>v11.59</b> 时装回廊动态角标 · 功能体检','<b>v11.58</b> 限定归类修正 · 兑换计入统计','<b>v11.57</b> 代理链扩充至8重 · 皮肤注释清理','<b>v11.56</b> 模拟等价消耗 · 详情皮肤数','<b>v11.55</b> 立绘画廊职业筛选 · 计数','<b>v11.54</b> 井兑换规则修正 · 联动文案','<b>v11.53</b> 成就扩充（联动/井中月/六星军团）','<b>v11.52</b> 关于面板更新 · 时装回廊统计','<b>v11.51</b> Wiki连通性检测 · 关于面板优化','<b>v11.50</b> 养成材料逐项推荐 · 皮肤泄漏/范围修复','<b>v11.49</b> 材料刷取查询重做 · 真图标','<b>v11.48</b> Wiki同步六重回退 · 进度提示','<b>v11.47</b> Wiki返回按钮 · 材料PRTS链接','<b>v11.46</b> 材料图标彩色兜底','<b>v11.45</b> 材料入口去重 · 图标重试','<b>v11.44</b> 皮肤懒加载缓存 · 时装角标','<b>v11.43</b> 特性行 · 时装列表','<b>v11.42</b> 联动池300井','<b>v11.41</b> 手机端卡池列表可滑动','<b>v11.40</b> Wiki整页获取 · 五重回退','<b>v11.37</b> 各卡池6★率排行 · 模拟vs真实对比','<b>v11.36</b> 历史筛选导出 · 手机端优化','<b>v11.35</b> 报告环比对比 · 异常干员防护','<b>v11.34</b> 模拟存档隔离修复 · 垫刀模拟','<b>v11.33</b> 模拟UP命中统计','<b>v11.32</b> 图鉴排序增强 · 快捷键扩充','<b>v11.31</b> 存档导入升级（文件拖拽+备份恢复）','<b>v11.30</b> 模拟10次统计 · 源石绿主题','<b>v11.29</b> 卡池倒计时 · 成就扩充至22项','<b>v11.28</b> 干员对比工具 · 皮肤图鉴缓存','<b>v11.27</b> 档案解析修复 · 搜索候选 · 并行预加载','<b>v11.26</b> Wiki引用重构（队列+分节缓存）'].join('<br/>');
     var logHtml2=[];
     var entries9=String(logTxt).split('<br/>');
     for(var lg=0;lg<entries9.length;lg++){ var mm9=entries9[lg].match(/<b>(v[0-9.]+)<\/b>\s*([\s\S]*)/); var ver9=mm9?mm9[1]:''; var desc9=mm9?mm9[2]:entries9[lg]; if(!desc9)continue; logHtml2.push('<div class="log-row"><span class="log-ver">'+ver9+'</span><span class="log-desc">'+desc9+'</span></div>'); }
@@ -3912,7 +3959,7 @@ function statHist(){
   if(statRange==='month'){ var mth=Date.now()-30*86400000; return hh.filter(function(x){ return x.t&&x.t>=mth; }); }
   return hh;
 }
-var APP_VER='12.48';
+var APP_VER='12.49';
 function verCmp(a, b){
   a=String(a||'0').split('.').map(function(x){return parseInt(x,10)||0;});
   b=String(b||'0').split('.').map(function(x){return parseInt(x,10)||0;});
@@ -4527,6 +4574,7 @@ function clearHistory(){
   state.history=[];
   state.collection=[];
   state.pity={};
+  state.featuredPity={};
   state.spark={};
   state.opCnt={};
   state.cnt={};
