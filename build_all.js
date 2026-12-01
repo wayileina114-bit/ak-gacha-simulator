@@ -104,7 +104,8 @@ for (const b of banners) {
     six: f6, five: f5, four: f4,
     limitedSix: sixAll.filter(s => s.limited && opMap[s.name] && opMap[s.name].rarity >= 6).map(s => s.name),
     lim5: fiveAll.filter(s => s.limited && opMap[s.name] && opMap[s.name].rarity === 5).map(s => s.name),
-    rate6: f6.length >= 2 ? 35 : 50,
+    // 常驻标准寻访的 6★ UP 合计占 50%；其他类型沿用原规则。
+    rate6: type === 'standard' && f6.length >= 2 ? 50 / f6.length : (f6.length >= 2 ? 35 : 50),
     spark: type === 'limited' || isCollab,
     ...(b.featuredGuarantee ? { featuredGuarantee: b.featuredGuarantee } : {}),
     ...(b.standardPity ? { standardPity: true } : {}),

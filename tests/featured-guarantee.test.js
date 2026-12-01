@@ -163,3 +163,24 @@ test('batch rerun keeps the start pity, run count and number of pulls', () => {
   again.onclick();
   assert.deepEqual(calls, Array.from({length:10}, () => [100, 77]));
 });
+
+test('standard dual-featured rate is 50% total in ordinary and batch draws', () => {
+  const { ctx, math, b: event } = bootstrap();
+  const standard = ctx.bannerById('b0');
+  assert.equal(standard.full, '干员轮换卡池192');
+  assert.deepEqual(Array.from(standard.six), ['提丰', '引星棘刺']);
+  assert.equal(standard.rate6, 25);
+  assert.ok(ctx.bannerInfoHtml(standard).includes('各占6★出率的 <b>25%</b>'));
+  assert.equal(ctx.upShare(standard, standard.six), 50);
+  assert.equal(ctx.upShare(event, event.six), 50);
+  const limited = ctx.DATA.banners.find(b => b.type === 'limited' && !b.collab && b.six.length === 2);
+  assert.ok(limited);
+  assert.equal(ctx.upShare(limited, limited.six), 70);
+  for (const [roll, standardIsUp, limitedIsUp] of [[0.49, true, true], [0.50, false, true], [0.60, false, true], [0.71, false, false]]) {
+    for (const [banner, expected] of [[standard, standardIsUp], [limited, limitedIsUp]]) {
+      math.random = () => roll;
+      assert.equal(banner.six.includes(ctx.pick6(banner)), expected);
+      assert.equal(banner.six.includes(ctx.simPick6(banner, { sel: {} })), expected);
+    }
+  }
+});
