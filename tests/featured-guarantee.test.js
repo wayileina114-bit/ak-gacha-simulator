@@ -185,6 +185,27 @@ test('standard dual-featured rate is 50% total in ordinary and batch draws', () 
   }
 });
 
+test('numbered Kernel rotations use a combined 50% natural featured rate', () => {
+  const { ctx, math } = bootstrap();
+  const kernel = ctx.bannerById('b4');
+  assert.equal(kernel.full, '中坚干员轮换卡池72');
+  assert.deepEqual(Array.from(kernel.six), ['远牙', '森蚺']);
+  assert.ok(ctx.bannerInfoHtml(kernel).includes('各占6★出率的 <b>25%</b>'));
+  for (const banner of ctx.DATA.banners.filter(b => b.type === 'zhongjian' && b.full.startsWith('中坚干员轮换卡池') && b.six.length === 2)) {
+    assert.equal(ctx.upShare(banner, banner.six), 50, banner.full);
+  }
+  for (const [roll, expected] of [[0.49, true], [0.50, false], [0.60, false]]) {
+    math.random = () => roll;
+    assert.equal(kernel.six.includes(ctx.pick6(kernel)), expected);
+    assert.equal(kernel.six.includes(ctx.simPick6(kernel, { sel: {} })), expected);
+  }
+  const selection = ctx.DATA.banners.find(b => b.type === 'zjselect');
+  assert.ok(selection);
+  assert.equal(ctx.upShare(selection, kernel.six), 70);
+  const celebration = ctx.DATA.banners.find(b => b.full.includes('跨年欢庆·中坚') && b.six.length === 2);
+  if (celebration) assert.equal(ctx.upShare(celebration, celebration.six), 70);
+});
+
 test('ordinary rotations arm after 150 and 300, carry across low rarity and save, then stop', () => {
   for (const id of ['b0','b4']) {
     let {ctx, math, storage} = bootstrap();

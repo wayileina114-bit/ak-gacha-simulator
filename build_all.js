@@ -90,6 +90,7 @@ for (const b of banners) {
              ...fiveAll.filter(s => opMap[s.name] && opMap[s.name].rarity < 5 && inPool.has(s.name)).map(s => s.name)];
   if (!f6.length && !f5.length && !f4.length) continue;
   const type = b.type;
+  const isKernelRotation = type === 'zhongjian' && /^中坚干员轮换卡池\d+$/.test(b.name);
   const isCollab = COLLAB_POOL_NAMES.indexOf(b.name) >= 0;
   outBanners.push({
     id: b.id || 'b' + bid,
@@ -105,8 +106,8 @@ for (const b of banners) {
     six: f6, five: f5, four: f4,
     limitedSix: sixAll.filter(s => s.limited && opMap[s.name] && opMap[s.name].rarity >= 6).map(s => s.name),
     lim5: fiveAll.filter(s => s.limited && opMap[s.name] && opMap[s.name].rarity === 5).map(s => s.name),
-    // 常驻标准寻访的 6★ UP 合计占 50%；其他类型沿用原规则。
-    rate6: type === 'standard' && f6.length >= 2 ? 50 / f6.length : (f6.length >= 2 ? 35 : 50),
+    // 常驻标准和编号中坚轮换的 6★ UP 合计占 50%；其他类型沿用原规则。
+    rate6: f6.length < 2 ? 50 : (type === 'standard' || isKernelRotation ? 50 / f6.length : 35),
     spark: type === 'limited' || isCollab,
     ...(b.featuredGuarantee ? { featuredGuarantee: b.featuredGuarantee } : {}),
     ...(!isCollab && new Set(f6).size === 2 && b.name.includes('轮换卡池') &&
