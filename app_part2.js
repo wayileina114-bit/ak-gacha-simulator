@@ -153,7 +153,22 @@ function featuredProgress(b, store){
   var v=store[b.id];
   return v&&typeof v==='object'?v:{misses:0,used:false};
 }
-function applyFeaturedGuarantee(b,store,rar,op){
+// Ordinary rotations arm after cumulative pulls; a selection changes identity, never rarity.
+function applyFeaturedGuarantee(b,store,rar,op,priorPulls){
+  if(b.rotationSelection){
+    if(rar!==6||priorPulls<150)return op;
+    var rotation=featuredProgress(b,store), first=rotation.firstSelection;
+    if(b.six.indexOf(first)<0){
+      first=b.six.indexOf(op)>=0?op:rnd(b.six);
+      store[b.id]={firstSelection:first, secondSelection:false};
+      return first;
+    }
+    if(priorPulls>=300&&!rotation.secondSelection){
+      store[b.id]={firstSelection:first, secondSelection:true};
+      return b.six[0]===first?b.six[1]:b.six[0];
+    }
+    return op;
+  }
   var target=featuredTarget(b);
   if(!target)return op;
   var progress=featuredProgress(b,store);
@@ -165,7 +180,15 @@ function applyFeaturedGuarantee(b,store,rar,op){
   store[b.id]={misses:rar===6&&op===target?0:Math.min(b.featuredGuarantee,(Number(progress.misses)||0)+1),used:false};
   return op;
 }
-function featuredProgressText(b,store){
+function featuredProgressText(b,store,pulls){
+  if(b.rotationSelection){
+    var r=featuredProgress(b,store), count=Number(pulls)||0;
+    if(r.secondSelection)return '本期选调：两次选调均已完成';
+    var first=b.six.indexOf(r.firstSelection)>=0?r.firstSelection:null, threshold=first?300:150;
+    var recipient=first?(b.six[0]===first?b.six[1]:b.six[0]):'本期两位 6★ UP 之一';
+    if(count>=threshold)return '本期选调：下一个 6★ 必为 '+recipient;
+    return '本期选调：累计 '+count+' / '+threshold+' 抽（达到后下一个 6★ 必为 '+recipient+'）';
+  }
   var target=featuredTarget(b); if(!target)return '';
   var p=featuredProgress(b,store);
   if(p.used)return '定向选调：本池已触发（仅一次）';
@@ -386,7 +409,7 @@ function pullOne(b){
   else if(rar===5){ op=pick5(b); st.fails++; }
   else if(rar===4){ op=pick4(); st.fails++; }
   else{ op=pick3(); st.fails++; }
-  op=applyFeaturedGuarantee(b,state.featuredPity,rar,op);
+  op=applyFeaturedGuarantee(b,state.featuredPity,rar,op,Number((state.cnt||{})[b.id])||0);
   st.batch.push(rar);
   if(st.batch.length===10)st.batch=[];
   if(b.spark)state.spark[b.id]=(state.spark[b.id]||0)+1;
@@ -408,7 +431,7 @@ function copyBannerInfo(b){
   var cf=(state.pity[pityKey(b)]||{fails:0}).fails;
   var ups4=b.four&&b.four.length?b.four.map(function(n){var o=opOf(n);return o?o.name:n;}).slice(0,3).join('、'):'无';
   var text=['【卡池信息】'+b.full,'时间：'+b.start+' ~ '+b.end,'类型：'+b.label,'UP 6★：'+ups6,'UP 5★：'+ups5,'UP 4★：'+ups4,'出率：6★2%（保底'+SIX_HARD_PITY+'抽）· 5★8% · 十连保底5★','当前保底：已抽 '+cf+' 抽 · 还剩 '+sixGuaranteedLeft(cf)+' 抽必出'].join(NL);
-  var featuredNote=featuredProgressText(b,state.featuredPity);
+  var featuredNote=featuredProgressText(b,state.featuredPity,(state.cnt||{})[b.id]);
   if(featuredNote)text+=NL+featuredNote;
   var ta=document.createElement('textarea');
   ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
@@ -715,7 +738,7 @@ function bannerInfoHtml(b){
   if(b.limitedSix.length)h.push(' · 限定干员：<b>'+b.limitedSix.map(esc).join('、')+'</b>');
   if(b.spark)h.push(' · '+(b.collab?'120':'300')+'抽可免费领取当期'+(b.collab?'联动':'限定')+' · 300抽可兑换'+(b.collab?'联动干员':'限定干员'));
   h.push('</div>');
-  var fgNote=featuredProgressText(b,state.featuredPity);
+  var fgNote=featuredProgressText(b,state.featuredPity,(state.cnt||{})[b.id]);
   if(fgNote)h.push('<div id="featuredProgress" class="notice">'+esc(fgNote)+'</div>');
   var st0=state.pity[pityKey(b)]||{fails:0};
   if(st0.fails>=90)h.push('<div class="pityurgent">🚨 已接近保底！当前 '+st0.fails+' 抽，最多再 '+sixGuaranteedLeft(st0.fails)+' 抽必出 6★</div>');
@@ -793,7 +816,7 @@ function renderBannerInfo(){
     var pre6=b.six.slice(0,2), pj;
     for(pj=0;pj<pre6.length;pj++){ var po6=opOf(pre6[pj]); if(po6){ var pim=new Image(); pim.src=opArtT(po6); } }
   }
-  var brp=$('btnResetPity'); if(brp)brp.onclick=function(){ state.pity[pityKey(b)]={fails:0,batch:[]}; delete state.featuredPity[b.id]; save(); renderBannerInfo(); renderStats(); toast('已重置「'+esc(b.full)+'」的保底'); };
+  var brp=$('btnResetPity'); if(brp)brp.onclick=function(){ state.pity[pityKey(b)]={fails:0,batch:[]}; if(!b.rotationSelection)delete state.featuredPity[b.id]; save(); renderBannerInfo(); renderStats(); toast('已重置「'+esc(b.full)+'」的保底'); };
   var bcb=$('btnCopyBanner'); if(bcb)bcb.onclick=function(){ copyBannerInfo(b); };
   var bp=$('btnPool'); if(bp)bp.onclick=openPoolModal;
   var bos=$('btnOpenSel'); if(bos)bos.onclick=function(){ openSelModal(b); };
@@ -1471,7 +1494,7 @@ function simRunOnce(b, n, startFails){
     if(rar===6){ c6++; if(st.fails>=SIX_MAX_MISSES)trig++; gaps.push(st.fails+1); pos6.push(i+1); st.fails=0; op=simPick6(b,sb); }
     else if(rar===5){ c5++; st.fails++; op=simPick5(b,sb); if(isUp5SB(b,op,sb))up5++; }
     else st.fails++;
-    op=applyFeaturedGuarantee(b,sb.featuredPity,rar,op);
+    op=applyFeaturedGuarantee(b,sb.featuredPity,rar,op,i);
     if(rar===6&&isUp6SB(b,op,sb))up6++;
     st.batch.push(rar);
     if(st.batch.length===10)st.batch=[];

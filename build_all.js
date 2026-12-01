@@ -108,6 +108,9 @@ for (const b of banners) {
     rate6: type === 'standard' && f6.length >= 2 ? 50 / f6.length : (f6.length >= 2 ? 35 : 50),
     spark: type === 'limited' || isCollab,
     ...(b.featuredGuarantee ? { featuredGuarantee: b.featuredGuarantee } : {}),
+    ...(!isCollab && new Set(f6).size === 2 && b.name.includes('轮换卡池') &&
+      ((type === 'standard' && (b.start || '') >= '2025-03-13') ||
+       (type === 'zhongjian' && (b.start || '') >= '2025-03-20')) ? { rotationSelection: true } : {}),
     ...(b.standardPity ? { standardPity: true } : {}),
     ...(b.startAt ? { startAt: b.startAt, endAt: b.endAt } : {}),
   });

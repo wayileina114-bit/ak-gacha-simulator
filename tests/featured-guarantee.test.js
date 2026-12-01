@@ -184,3 +184,68 @@ test('standard dual-featured rate is 50% total in ordinary and batch draws', () 
     }
   }
 });
+
+test('ordinary rotations arm after 150 and 300, carry across low rarity and save, then stop', () => {
+  for (const id of ['b0','b4']) {
+    let {ctx, math, storage} = bootstrap();
+    const b = ctx.bannerById(id);
+    assert.equal(b.rotationSelection, true);
+    ctx.state.cnt[id] = 149;
+    ctx.rollRar = () => 6;
+    ctx.pick6 = () => 'off banner';
+    assert.equal(ctx.pullOne(b).op, 'off banner');
+    assert.match(ctx.featuredProgressText(b, ctx.state.featuredPity, 150), /下一个 6★/);
+    ctx.rollRar = () => 4;
+    assert.equal(ctx.pullOne(b).rar, 4);
+    math.random = () => 0;
+    ctx.rollRar = () => 6;
+    assert.equal(ctx.pullOne(b).op, b.six[0]);
+    ctx.save();
+    const loaded = bootstrap(storage.get('akgacha_v2'));
+    ctx = loaded.ctx;
+    ctx.rollRar = () => 6;
+    ctx.pick6 = () => 'off banner';
+    ctx.state.cnt[id] = 299;
+    assert.equal(ctx.pullOne(b).op, 'off banner');
+    assert.equal(ctx.pullOne(b).op, b.six[1]);
+    assert.equal(ctx.pullOne(b).op, 'off banner');
+    assert.match(ctx.featuredProgressText(b, ctx.state.featuredPity, 302), /两次选调均已完成/);
+  }
+});
+
+test('ordinary rotation selection respects prior count without changing old results', () => {
+  const {ctx} = bootstrap(JSON.stringify({jade:20000,cnt:{b0:315},history:[{op:'old'}],collection:['old']}));
+  const b = ctx.bannerById('b0');
+  const other = ctx.DATA.banners.find(x => x.type === 'standard' && x.id !== b.id && x.rotationSelection);
+  assert.ok(other);
+  ctx.pick6 = () => b.six[1];
+  ctx.rollRar = () => 6;
+  assert.equal(ctx.pullOne(b).op, b.six[1]);
+  assert.equal(ctx.pullOne(b).op, b.six[0]);
+  assert.equal(ctx.pullOne(other).op, b.six[1]);
+  assert.deepEqual(Array.from(ctx.state.history.map(x => x.op)), ['old']);
+  assert.deepEqual(Array.from(ctx.state.collection), ['old']);
+  assert.equal(ctx.state.jade, 20000);
+});
+
+test('both milestones work in independent batch simulation without changing saved state', () => {
+  const {ctx, math} = bootstrap();
+  const b = ctx.bannerById('b0');
+  const calls = [];
+  const apply = ctx.applyFeaturedGuarantee;
+  ctx.applyFeaturedGuarantee = (...args) => {
+    const result = apply(...args);
+    if (args[2] === 6) calls.push([args[4],result]);
+    return result;
+  };
+  let i = 0;
+  ctx.rollRar = () => (++i % 10 === 1 ? 6 : 4);
+  ctx.simPick6 = () => i === 1 ? b.six[0] : 'off banner';
+  math.random = () => 0.1;
+  const before = JSON.stringify(ctx.state);
+  const report = ctx.simRunOnce(b, 311, 0);
+  assert.equal(report.up6, 3);
+  assert.ok(calls.some(x => x[0] === 150 && x[1] === b.six[0]));
+  assert.ok(calls.some(x => x[0] === 300 && x[1] === b.six[1]));
+  assert.equal(JSON.stringify(ctx.state), before);
+});
