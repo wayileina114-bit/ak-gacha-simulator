@@ -72,6 +72,10 @@ function slotKey(){ return SAVE_SLOT==='1'?LS_KEY:('akgacha_slot_'+SAVE_SLOT); }
 function bkKey(){ return SAVE_SLOT==='1'?'akgacha_backup':('akgacha_backup_'+SAVE_SLOT); }
 function bkTKey(){ return SAVE_SLOT==='1'?'akgacha_backup_t':('akgacha_backup_t_'+SAVE_SLOT); }
 function defaultState(){ return { cur:null, jade:60000, theme:'default', pity:{}, featuredPity:{}, spark:{}, sel:{}, cnt:{}, opCnt:{}, fav:{}, favOps:{}, wish:[], history:[], collection:[], sparkEx:0, claimed:{} }; }
+function canonicalBannerId(id){
+  var aliases=DATA.bannerAliases;
+  return aliases&&Object.prototype.hasOwnProperty.call(aliases,id)?aliases[id].id:id;
+}
 function normalizeState(s){
   if(!s||typeof s!=='object')return defaultState();
   if(typeof s.jade!=='number')s.jade=60000;
@@ -81,6 +85,13 @@ function normalizeState(s){
   if(!s.sel||typeof s.sel!=='object')s.sel={};
   if(!s.cnt||typeof s.cnt!=='object')s.cnt={};
   if(!s.fav||typeof s.fav!=='object')s.fav={};
+  s.cur=canonicalBannerId(s.cur);
+  var bannerAliases=DATA.bannerAliases||{};
+  for(var legacyBid in bannerAliases){
+    if(s.fav[legacyBid])s.fav[canonicalBannerId(legacyBid)]=true;
+    delete s.fav[legacyBid];
+  }
+  // Preserve historical pull IDs and their counters; only b110 drives future selection.
   if(!s.favOps||typeof s.favOps!=='object')s.favOps={};
   if(!Array.isArray(s.history))s.history=[];
   if(!s.opCnt||typeof s.opCnt!=='object'){
@@ -130,8 +141,14 @@ function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').rep
 function localDateStr(){ var d=new Date(); return d.getFullYear()+'-'+(d.getMonth()<9?'0':'')+(d.getMonth()+1)+'-'+(d.getDate()<10?'0':'')+d.getDate(); }
 function stars(n){ var s=''; for(var i=0;i<n;i++)s+='★'; return s; }
 var BID_INDEX={}, BFULL_INDEX={}, INDEXED=false;
-function buildBannerIndex(){ if(INDEXED)return; var bs=DATA.banners,i; for(i=0;i<bs.length;i++){ BID_INDEX[bs[i].id]=bs[i]; BFULL_INDEX[bs[i].full]=bs[i]; } INDEXED=true; }
-function bannerById(id){ buildBannerIndex(); return BID_INDEX[id]||DATA.banners[0]; }
+function buildBannerIndex(){
+  if(INDEXED)return;
+  var bs=DATA.banners, aliases=DATA.bannerAliases||{}, i;
+  for(i=0;i<bs.length;i++){ BID_INDEX[bs[i].id]=bs[i]; BFULL_INDEX[bs[i].full]=bs[i]; }
+  for(var id in aliases){ BFULL_INDEX[aliases[id].full]=BID_INDEX[aliases[id].id]; }
+  INDEXED=true;
+}
+function bannerById(id){ buildBannerIndex(); return BID_INDEX[canonicalBannerId(id)]||DATA.banners[0]; }
 function bannerByFull(full){ buildBannerIndex(); return BFULL_INDEX[full]||null; }
 function opOf(name){ return opByName[name]; }
 // 活动赠送干员：获得方式含「活动获得/主线剧情/预约奖励」且不含任何寻访
@@ -1724,7 +1741,7 @@ function histFilteredList(){
       var hbIdx=histBid.indexOf(':');
       var wantBid=hbIdx>=0?histBid.slice(0,hbIdx):histBid;
       var wantSel=hbIdx>=0?histBid.slice(hbIdx+1):'';
-      if(hh.bid!==wantBid)continue;
+      if(canonicalBannerId(hh.bid)!==wantBid)continue;
       if(wantSel&&(hh.sel||'')!==wantSel)continue;
     }
     if(histSearch){
@@ -1766,7 +1783,8 @@ function renderHistory(){
     if(r._gap===0)gapTxt='<span class="hgap six">🎯 6★</span>';
     else if(r._gap>0)gapTxt='<span class="hgap">距上次6★ '+r._gap+' 抽</span>';
     var selTag=r.sel&&r.sel.indexOf('|')>=0?'<span class="hsel">'+esc(selShort(r.sel))+'</span>':'';
-    h.push('<div class="hitem r'+r.rar+'"><span class="star">'+stars(r.rar)+'</span><span class="hopname'+(histOp===r.op?' on':'')+'" data-op="'+esc(r.op)+'">'+esc(o?o.name:r.op)+'</span>'+gapTxt+selTag+(r.bid?'<span class="hbn jump" data-bid="'+esc(r.bid)+'">'+esc(r.bn||'')+'</span>':'')+'<span class="ht">'+relTime(r.t)+'</span></div>');
+    var legacyLabel=r.bid&&canonicalBannerId(r.bid)!==r.bid?bannerById(r.bid).full:'';
+    h.push('<div class="hitem r'+r.rar+'"><span class="star">'+stars(r.rar)+'</span><span class="hopname'+(histOp===r.op?' on':'')+'" data-op="'+esc(r.op)+'">'+esc(o?o.name:r.op)+'</span>'+gapTxt+selTag+(r.bid?'<span class="hbn jump" data-bid="'+esc(r.bid)+'">'+esc(legacyLabel||r.bn||'')+'</span>':'')+'<span class="ht">'+relTime(r.t)+'</span></div>');
   }
   var fc6=0,fc5=0;
   for(var fi2=0;fi2<list.length;fi2++){ if(list[fi2].rar===6)fc6++; else if(list[fi2].rar===5)fc5++; }
@@ -3344,6 +3362,7 @@ function renderSkins(name,skins,failed){
 }
 function jumpBanner(id){
   buildBannerIndex();
+  id=canonicalBannerId(id);
   if(!BID_INDEX[id]){ toast('该卡池数据不存在（可能已随数据更新移除）'); return; }
   state.cur=id; save(); closeModal();
   renderBannerList(); renderBannerInfo(); renderStats();
@@ -3997,7 +4016,7 @@ function statHist(){
   if(statRange==='month'){ var mth=Date.now()-30*86400000; return hh.filter(function(x){ return x.t&&x.t>=mth; }); }
   return hh;
 }
-var APP_VER='12.50';
+var APP_VER='12.51';
 function verCmp(a, b){
   a=String(a||'0').split('.').map(function(x){return parseInt(x,10)||0;});
   b=String(b||'0').split('.').map(function(x){return parseInt(x,10)||0;});

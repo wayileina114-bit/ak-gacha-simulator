@@ -35,13 +35,18 @@ function extractRows(wikitext) {
   if (buf.length) merged.push(buf);
   return merged.map(r => r.join(String.fromCharCode(10))).filter(r => r.indexOf('干员头像') >= 0);
 }
-function parseRow(row) {
+function parseRow(row, standard = false) {
   let name = '';
   const links = [...row.matchAll(/\[\[([^\]]+)\]\]/g)].map(m => m[1]);
   for (const l of links) {
     if (l.startsWith('文件:')) continue;
     const parts = l.split('|');
     name = parts[parts.length - 1];
+  }
+  if (standard) {
+    // The numbered image cell identifies the rotation; a later footnote can contain wiki links.
+    const numbered = row.match(/^\|(\d+)\s*\n\|\[\[文件:干员轮换卡池\1\.[^|\]\n]+\|[^\]\n]*\blink=寻访模拟\/(干员轮换卡池\1)(?=[|\]])/m);
+    if (numbered) name = numbered[2];
   }
   if (!name) {
     const m = row.match(/link=([^\]|]+)/);
@@ -73,38 +78,41 @@ function parseRow(row) {
   }
   return { name, start, end, six, five };
 }
-const all = [];
-for (const r of extractRows(getPage('prts_limited'))) {
-  const b = parseRow(r);
-  if (!b.name || (!b.six.length && !b.five.length)) continue;
-  all.push({ ...b, type: classifyType(b.name) });
-}
-for (const y of [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]) {
-  for (const r of extractRows(getPage('std_' + y))) {
+module.exports = { extractRows, parseRow };
+if (require.main === module) {
+  const all = [];
+  for (const r of extractRows(getPage('prts_limited'))) {
     const b = parseRow(r);
     if (!b.name || (!b.six.length && !b.five.length)) continue;
-    all.push({ ...b, type: 'standard' });
+    all.push({ ...b, type: classifyType(b.name) });
   }
-}
-for (const y of [2023, 2024, 2025, 2026]) {
-  for (const r of extractRows(getPage('zj_' + y))) {
-    const b = parseRow(r);
-    if (!b.name || (!b.six.length && !b.five.length)) continue;
-    const t = classifyType(b.name);
-    all.push({ ...b, type: t === 'event' ? 'zhongjian' : t });
+  for (const y of [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]) {
+    for (const r of extractRows(getPage('std_' + y))) {
+      const b = parseRow(r, true);
+      if (!b.name || (!b.six.length && !b.five.length)) continue;
+      all.push({ ...b, type: 'standard' });
+    }
   }
+  for (const y of [2023, 2024, 2025, 2026]) {
+    for (const r of extractRows(getPage('zj_' + y))) {
+      const b = parseRow(r);
+      if (!b.name || (!b.six.length && !b.five.length)) continue;
+      const t = classifyType(b.name);
+      all.push({ ...b, type: t === 'event' ? 'zhongjian' : t });
+    }
+  }
+  const seen = new Set();
+  const uniq = [];
+  for (const b of all) {
+    const key = b.name + '|' + b.start;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniq.push(b);
+  }
+  uniq.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
+  fs.writeFileSync('data/banners.json', JSON.stringify(uniq));
+  const byType = {};
+  for (const b of uniq) byType[b.type] = (byType[b.type] || 0) + 1;
+  console.log('total:', uniq.length, '| byType:', JSON.stringify(byType));
+  console.log('newest:', uniq.slice(0, 3).map(b => b.start + ' ' + b.name).join(' | '));
 }
-const seen = new Set();
-const uniq = [];
-for (const b of all) {
-  const key = b.name + '|' + b.start;
-  if (seen.has(key)) continue;
-  seen.add(key);
-  uniq.push(b);
-}
-uniq.sort((a, b) => (b.start || '').localeCompare(a.start || ''));
-fs.writeFileSync('data/banners.json', JSON.stringify(uniq));
-const byType = {};
-for (const b of uniq) byType[b.type] = (byType[b.type] || 0) + 1;
-console.log('total:', uniq.length, '| byType:', JSON.stringify(byType));
-console.log('newest:', uniq.slice(0, 3).map(b => b.start + ' ' + b.name).join(' | '));

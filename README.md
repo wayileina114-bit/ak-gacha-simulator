@@ -1,6 +1,6 @@
 # 明日方舟抽卡模拟器（Arknights Gacha Simulator）
 
-![version](https://img.shields.io/badge/version-v12.51-blue) ![banners](https://img.shields.io/badge/卡池-445-orange) ![ops](https://img.shields.io/badge/干员-412-brightgreen) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![version](https://img.shields.io/badge/version-v12.51-blue) ![banners](https://img.shields.io/badge/卡池-444-orange) ![ops](https://img.shields.io/badge/干员-412-brightgreen) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 > 单文件 HTML 的明日方舟抽卡模拟器 · 自选历史卡池 · 干员立绘 · 抽卡统计 · 皮肤图鉴
 
@@ -8,7 +8,7 @@
 
 | 类别 | 功能 |
 |------|------|
-| 🎴 卡池 | 445 个卡池：限时 / 标准 / 中坚 / 联合行动 / 定向甄选 / 中坚甄选 / 特殊 · 卡池倒计时 |
+| 🎴 卡池 | 444 个卡池：限时 / 标准 / 中坚 / 联合行动 / 定向甄选 / 中坚甄选 / 特殊 · 卡池倒计时 |
 | 🧑🚀 干员 | 412 名干员，精二立绘在线加载并本地缓存（IndexedDB），皮肤图鉴实时查询 bilibili Wiki（30天缓存秒开） |
 | 🎯 概率 | 6★ 2% 基础 · 50 抽后递增 · 最晚第 99 抽必出 · 10 连保底 5★+ · 官宣 UP 规则 · 惊奇幻想夜定向选调 |
 | ⭐ 自选 UP | 定向甄选 / 中坚甄选卡池可自选 UP 干员（最少保留规则） |
@@ -28,7 +28,7 @@
 
 ## 📦 发布资源
 
-每个版本提供 `akgacha_vX.Y.zip`：附件为成品 HTML；源码、数据与文档可从同一版本的 GitHub 源码压缩包获取，见 [Releases](https://github.com/wayileina114-bit/ak-gacha-simulator/releases)。
+在 [GitHub Releases](https://github.com/wayileina114-bit/ak-gacha-simulator/releases) 下载版本附件（若有）或 **Source code (zip)**。解压后直接打开 `抽卡模拟器.html`，无需构建。
 
 ## 🛠️ 本地构建
 

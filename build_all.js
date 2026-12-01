@@ -78,6 +78,7 @@ const TYPE_LABEL = { limited: '限定寻访', event: '活动寻访', standard: '
 const TYPE_COLOR = { limited: '#d64a4a', event: '#4a9bd6', standard: '#7a8aa0', zhongjian: '#8a7aa0', joint: '#3dbf8f', direct: '#c9a14a', zjselect: '#8a7aa0', special: '#c96ab6' };
 
 const outBanners = [];
+const bannerAliases = {};
 let bid = 0;
 for (const b of banners) {
   const fix = (n) => ALIAS[n] || n;
@@ -117,6 +118,19 @@ for (const b of banners) {
   if (!b.id) bid++;
 }
 
+// v12.51 shipped an unnamed duplicate. Remove it from the selectable catalog
+// only after allocating all positional IDs, so no historical IDs shift.
+const legacy = outBanners.find(x => x.id === 'b109' && x.full === '【选调】'
+  && x.type === 'standard' && x.start === '2025-03-27' && x.end === '2025-04-10');
+const rotation155 = outBanners.find(x => x.id === 'b110' && x.full === '干员轮换卡池155');
+if (!legacy || !rotation155 || !rotation155.rotationSelection ||
+    ['type', 'start', 'end', 'six', 'five', 'four'].some(key =>
+      JSON.stringify(legacy[key]) !== JSON.stringify(rotation155[key]))) {
+  throw new Error('Rotation 155 save IDs changed; preserve b109/b110 and existing IDs before refreshing the catalog');
+}
+bannerAliases[legacy.id] = { id: rotation155.id, full: legacy.full };
+outBanners.splice(outBanners.indexOf(legacy), 1);
+
 const zjSet6 = new Set(), zjSet5 = new Set();
 for (const b of banners) {
   if (b.type === 'zhongjian' || b.type === 'zjselect') {
@@ -130,7 +144,7 @@ let mats = {};
 try { mats = JSON.parse(fs.readFileSync('data/mat_bili.json', 'utf8')); } catch (e) {}
 let apd = {};
 try { apd = JSON.parse(fs.readFileSync('data/ap_data.json', 'utf8')); } catch (e) {}
-const bundle = { ops: opMap, std6: std6, std5: std5, zj6: zj6, zj5: zj5, banners: outBanners, mats: mats, apd: apd };
+const bundle = { ops: opMap, std6: std6, std5: std5, zj6: zj6, zj5: zj5, banners: outBanners, bannerAliases, mats: mats, apd: apd };
 
 const part1 = fs.readFileSync('app_part1.html', 'utf8');
 const part2 = fs.readFileSync('app_part2.js', 'utf8');

@@ -249,3 +249,62 @@ test('both milestones work in independent batch simulation without changing save
   assert.ok(calls.some(x => x[0] === 300 && x[1] === b.six[1]));
   assert.equal(JSON.stringify(ctx.state), before);
 });
+
+test('the numbered Standard rotation uses its image identity, not the footnote link', () => {
+  const {extractRows, parseRow} = require('../fix_parser3');
+  const pages = require('../data/std_2025.json').query.pages;
+  const raw = Object.values(pages)[0].revisions[0].slots.main['*'];
+  const row = extractRows(raw).find(r => /^\|155$/m.test(r));
+  assert.ok(row.includes('[[寻访规则#分支|【选调】]]'));
+  const parsed = parseRow(row, true);
+  assert.equal(parsed.name, '干员轮换卡池155');
+  assert.equal(parsed.start, '2025-03-27 04:00');
+  assert.equal(parsed.end, '2025-04-10 03:59');
+  assert.deepEqual(parsed.six.map(x => x.name), ['伊内丝','澄闪']);
+  assert.deepEqual(parsed.five.map(x => x.name), ['掠风','历阵锐枪芬','铎铃']);
+});
+
+test('the selectable catalog retains all 444 other v12.51 IDs', () => {
+  const {createHash} = require('node:crypto');
+  const {ctx} = bootstrap();
+  const pairs = ctx.DATA.banners.map(b => [b.id,b.type,b.full,b.start,b.end]);
+  assert.equal(pairs.length, 444);
+  assert.equal(new Set(pairs.map(row => row[0])).size, 444);
+  // Fingerprint of v12.51 IDs and their original identities, excluding only b109.
+  assert.equal(createHash('sha256').update(JSON.stringify(pairs)).digest('hex'),
+    'ee848ad956a55e962e1e8f8cde8fd90caba12532a47a6752e0dd703dc7b4ff46');
+  const canonical = ctx.bannerById('b110');
+  assert.equal(ctx.DATA.banners.filter(b => b.full === '干员轮换卡池155').length, 1);
+  assert.equal(ctx.bannerById('b109'), canonical);
+  assert.equal(ctx.bannerByFull('【选调】'), canonical);
+  assert.equal(canonical.rotationSelection, true);
+});
+
+test('legacy and canonical histories remain readable but only canonical pulls count toward selection', () => {
+  const history = [
+    {bid:'b109',bn:'【选调】',rar:6,op:'澄闪',type:'standard',t:1},
+    {bid:'b110',bn:'干员轮换卡池155',rar:5,op:'掠风',type:'standard',t:2},
+    {bid:'b0',bn:'干员轮换卡池192',rar:5,op:'掠风',type:'standard',t:3},
+  ];
+  const {ctx, storage} = bootstrap(JSON.stringify({
+    cur:'b109', jade:330, cnt:{b109:155,b110:149}, fav:{b109:true},
+    collection:['澄闪','掠风'], history,
+  }));
+  assert.equal(ctx.state.cur, 'b110');
+  assert.equal(ctx.state.fav.b110, true);
+  assert.ok(!Object.hasOwn(ctx.state.fav, 'b109'));
+  ctx.histBid = 'b110';
+  assert.deepEqual(Array.from(ctx.histFilteredList(), r => r.bid).sort(), ['b109','b110']);
+  ctx.pick6 = () => '歪掉的六星';
+  ctx.rollRar = () => 6;
+  assert.equal(ctx.pullOne(ctx.bannerById('b109')).op, '歪掉的六星');
+  assert.ok(ctx.bannerById('b110').six.includes(ctx.pullOne(ctx.bannerById('b110')).op));
+  assert.equal(ctx.state.cnt.b110, 151);
+  assert.equal(ctx.state.cnt.b109, 155);
+  delete ctx.state.fav.b110;
+  ctx.save();
+  const reloaded = bootstrap(storage.get('akgacha_v2')).ctx.state;
+  assert.deepEqual(JSON.parse(JSON.stringify(reloaded.history)), history);
+  assert.deepEqual(Array.from(reloaded.collection), ['澄闪','掠风']);
+  assert.ok(!Object.hasOwn(reloaded.fav, 'b110'));
+});
