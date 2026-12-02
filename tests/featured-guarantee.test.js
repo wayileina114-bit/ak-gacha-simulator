@@ -329,3 +329,84 @@ test('legacy and canonical histories remain readable but only canonical pulls co
   assert.deepEqual(Array.from(reloaded.collection), ['澄闪','掠风']);
   assert.ok(!Object.hasOwn(reloaded.fav, 'b110'));
 });
+
+test('承诺 preserves the 70% primary share and both six-star paths use exact 5:1 off-banner weights', () => {
+  const {ctx, math} = bootstrap();
+  const b = ctx.bannerById('b25');
+  const returning = ['新约能天使', '荒芜拉普兰德', '维什戴尔'];
+  const others = Array.from(ctx.poolOthers(b, 6));
+  assert.equal(b.name, '承诺');
+  assert.equal(ctx.upShare(b, b.six), 70);
+  assert.equal(new Set(others).size, others.length);
+  for (const name of returning) assert.ok(others.includes(name), name);
+  for (const pick of [() => ctx.pick6(b), () => ctx.simPick6(b, {})]) {
+    let seq = [0.699999, 0.99];
+    math.random = () => seq.shift();
+    assert.equal(pick(), '可露希尔');
+    const slots = others.length + 12;
+    const counts = new Map();
+    for (let i = 0; i < slots; i++) {
+      seq = [0.70, (i + 0.5) / slots];
+      math.random = () => seq.shift();
+      const name = pick();
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    for (const name of others) assert.equal(counts.get(name), returning.includes(name) ? 5 : 1, name);
+    assert.equal(counts.size, others.length);
+  }
+});
+
+test('承诺 exchange is banner-specific and independent of the 300-pull free gift', () => {
+  const {ctx, storage} = bootstrap();
+  const b = ctx.bannerById('b25');
+  ctx.state.cur = b.id;
+  ctx.state.spark[b.id] = 300;
+  ctx.state.cnt[b.id] = 300;
+  ctx.state.pity[ctx.pityKey(b)] = { fails: 29, batch: [] };
+  const originalState = JSON.stringify(ctx.state);
+  assert.deepEqual(Array.from(ctx.sparkTargets(b, 300)), ['凯尔希·思衡托','可露希尔','新约能天使','荒芜拉普兰德','维什戴尔','塑心','缪尔赛思','缄默德克萨斯']);
+  assert.deepEqual(Array.from(ctx.sparkTargets(b, 200)), ['归溟幽灵鲨','耀骑士临光','浊心斯卡蒂','迷迭香','W']);
+  assert.deepEqual(Array.from(ctx.sparkTargets(b, 75)), ['裂响']);
+  assert.deepEqual(Array.from(ctx.sparkTargets(b, 100)), []);
+  assert.equal(JSON.stringify(ctx.state), originalState);
+  for (const name of ['toast','closeModal','renderBannerInfo','renderStats','renderCollection']) ctx[name] = () => {};
+  let lastOffer;
+  ctx.sparkPickModal = (_b, list, _title, pick) => { lastOffer = Array.from(list); pick(list[0], false); };
+  ctx.sparkExchange(75);
+  assert.deepEqual(lastOffer, ['裂响']);
+  assert.equal(ctx.state.spark[b.id], 225);
+  ctx.sparkClaim();
+  assert.deepEqual(lastOffer, ['凯尔希·思衡托']);
+  ctx.sparkClaim();
+  assert.equal(ctx.state.opCnt['凯尔希·思衡托'], 1);
+  assert.equal(ctx.state.spark[b.id], 225);
+  assert.equal(ctx.state.pity[ctx.pityKey(b)].fails, 29);
+  assert.equal(ctx.state.cnt[b.id], 300);
+  assert.deepEqual(Array.from(ctx.state.history), []);
+  const saved = bootstrap(storage.get('akgacha_v2')).ctx.state;
+  assert.equal(saved.spark[b.id], 225);
+  assert.equal(saved.claimed[b.id], true);
+});
+
+test('承诺 renders and wires each contract button at the correct threshold', () => {
+  const {ctx} = bootstrap();
+  const b = ctx.bannerById('b25');
+  ctx.state.cur = b.id;
+  ctx.state.spark[b.id] = 199;
+  const rendered = ctx.bannerInfoHtml(b);
+  assert.match(rendered, /id="spark75"\s*>75契约兑换5★/);
+  assert.match(rendered, /id="spark200" disabled>200契约兑换6★/);
+  assert.match(rendered, /id="spark300" disabled>300契约兑换6★/);
+  assert.match(rendered, /新约能天使 ×5、荒芜拉普兰德 ×5、维什戴尔 ×5/);
+  ctx.state.spark[b.id] = 74;
+  assert.match(ctx.bannerInfoHtml(b), /id="spark75" disabled/);
+  assert.doesNotMatch(ctx.bannerInfoHtml(ctx.bannerById('b0')), /id="spark75"/);
+  const elements = {bannerInfo: {querySelectorAll: () => []}, spark75: {}, spark200: {}, spark300: {}};
+  ctx.document.getElementById = id => elements[id] || null;
+  ctx.updateRateNote = () => {};
+  const calls = [];
+  ctx.sparkExchange = x => calls.push(x);
+  ctx.renderBannerInfo();
+  for (const id of ['spark75','spark200','spark300']) elements[id].onclick();
+  assert.deepEqual(calls, [75, 200, 300]);
+});

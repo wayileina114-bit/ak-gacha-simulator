@@ -318,6 +318,7 @@ function getPool(b){
       p6=restricted?(b.six.length?b.six.slice():poolStd(b, s6)):uniq(b.six.concat(poolStd(b, s6)));
       p5=restricted?(b.five.length?b.five.slice():poolStd(b, s5)):uniq(b.five.concat(poolStd(b, s5)));
     }
+    if(b.limitedRules)p6=uniq(p6.concat(Object.keys(b.limitedRules.returningSixWeights)));
     b._pool={p6:p6,p5:p5};
   }
   return b._pool;
@@ -355,6 +356,17 @@ function simOthers(b, rar, sb){
   var pool=simPool(b,sb), ups=isSelect(b)?selUpsSB(b,rar===6?6:5,sb):(rar===6?b.six:b.five);
   return pool[(rar===6?'p6':'p5')].filter(function(n){return ups.indexOf(n)<0;});
 }
+function pickOffBannerSix(b, list){
+  if(!b.limitedRules)return rnd(list);
+  var weights=b.limitedRules.returningSixWeights;
+  var total=list.reduce(function(sum,n){return sum+(weights[n]||1);},0);
+  var roll=Math.random()*total;
+  for(var i=0;i<list.length;i++){
+    roll-=weights[list[i]]||1;
+    if(roll<0)return list[i];
+  }
+  return list[list.length-1];
+}
 function simPick6(b, sb){
   var pool=simPool(b,sb), ups=isSelect(b)?selUpsSB(b,6,sb):b.six, r=Math.random()*100;
   var share=upShare(b,ups);
@@ -369,7 +381,7 @@ function simPick6(b, sb){
   }
   var others=simOthers(b,6,sb);
   if(!others.length)return rnd(p6list);
-  return rnd(others);
+  return pickOffBannerSix(b, others);
 }
 function simPick5(b, sb){
   var pool=simPool(b,sb), ups=isSelect(b)?selUpsSB(b,5,sb):b.five;
@@ -394,7 +406,7 @@ function pick6(b){
   }
   var others=poolOthers(b,6);
   if(!others.length)return rnd(p6list);
-  return rnd(others);
+  return pickOffBannerSix(b, others);
 }
 function pick5(b){
   var pool=getPool(b), ups=isSelect(b)?selUps(b,5):b.five;
@@ -753,7 +765,11 @@ function bannerInfoHtml(b){
   if(ups6.length===1)h.push(' · 当期6★占6★出率的 <b>50%</b>');
   else if(ups6.length>=2)h.push(' · 当期6★各占6★出率的 <b>'+(b.type==='zjselect'?35:b.rate6)+'%</b>');
   if(b.limitedSix.length)h.push(' · 限定干员：<b>'+b.limitedSix.map(esc).join('、')+'</b>');
-  if(b.spark)h.push(' · '+(b.collab?'120':'300')+'抽可免费领取当期'+(b.collab?'联动':'限定')+' · 300抽可兑换'+(b.collab?'联动干员':'限定干员'));
+  if(b.limitedRules){
+    var returning=b.limitedRules.returningSixWeights;
+    h.push(' · 其余6★中的返场权重：<b>'+Object.keys(returning).map(function(n){return esc(n)+' ×'+returning[n];}).join('、')+'</b>');
+  }
+  if(b.spark&&!b.limitedRules)h.push(' · '+(b.collab?'120':'300')+'抽可免费领取当期'+(b.collab?'联动':'限定')+' · 300抽可兑换'+(b.collab?'联动干员':'限定干员'));
   h.push('</div>');
   var fgNote=featuredProgressText(b,state.featuredPity,(state.cnt||{})[b.id]);
   if(fgNote)h.push('<div id="featuredProgress" class="notice">'+esc(fgNote)+'</div>');
@@ -779,10 +795,17 @@ function bannerInfoHtml(b){
   }
   if(b.spark){
     var tok=state.spark[b.id]||0;
-    h.push('<div class="spark"><span>'+(b.collab?'🔗 寻访数据契约（联动·300兑换联动限定）':'寻访数据契约')+'</span><div class="bar"><i style="width:'+Math.min(100,tok/3)+'%"></i></div><b>'+tok+' / 300</b>'+(tok<300?'<span class="sparkhint">还差 <b>'+(300-tok)+'</b> 抽可兑换'+(b.collab?'联动限定':'限定')+'</span>':'<span class="sparkhint done">已可兑换'+(b.collab?'联动限定':'限定干员')+'！</span>'));
-    h.push('<button class="mini-btn" id="spark300" '+(tok>=300?'':'disabled')+'>'+(b.collab?'300兑换联动限定':'300兑换限定')+'</button>');
-    var nonLim=b.six.filter(function(n){return b.limitedSix.indexOf(n)<0;});
-    if(nonLim.length)h.push('<button class="mini-btn" id="spark200" '+(tok>=200?'':'disabled')+'>200兑换当期6★</button>');
+    if(b.limitedRules){
+      h.push('<div class="spark"><span>寻访数据契约 · 当前 <b>'+tok+'</b> 张</span>');
+      [300,200,75].forEach(function(cost){
+        if(sparkTargets(b,cost).length)h.push('<button class="mini-btn" id="spark'+cost+'" '+(tok>=cost?'':'disabled')+'>'+cost+'契约兑换'+(cost===75?'5★':'6★')+'</button>');
+      });
+    }else{
+      h.push('<div class="spark"><span>'+(b.collab?'🔗 寻访数据契约（联动·300兑换联动限定）':'寻访数据契约')+'</span><div class="bar"><i style="width:'+Math.min(100,tok/3)+'%"></i></div><b>'+tok+' / 300</b>'+(tok<300?'<span class="sparkhint">还差 <b>'+(300-tok)+'</b> 抽可兑换'+(b.collab?'联动限定':'限定')+'</span>':'<span class="sparkhint done">已可兑换'+(b.collab?'联动限定':'限定干员')+'！</span>'));
+      h.push('<button class="mini-btn" id="spark300" '+(tok>=300?'':'disabled')+'>'+(b.collab?'300兑换联动限定':'300兑换限定')+'</button>');
+      var nonLim=b.six.filter(function(n){return b.limitedSix.indexOf(n)<0;});
+      if(nonLim.length)h.push('<button class="mini-btn" id="spark200" '+(tok>=200?'':'disabled')+'>200兑换当期6★</button>');
+    }
     h.push('</div>');
     var pullsC=(state.cnt||{})[b.id]||0, caC=claimAt(b), clmC=state.claimed&&state.claimed[b.id];
     h.push('<div class="spark claim"><span>'+(b.collab?'🎁 免费领取联动限定（累计 '+pullsC+' / '+caC+' 抽':'🎁 免费领取当期限定（累计 '+pullsC+' / '+caC+' 抽')+(clmC?' · 已领取':'')+'）</span><div class="bar"><i style="width:'+Math.min(100,pullsC/caC*100)+'%"></i></div>'+(pullsC>=caC&&!clmC?'<button class="mini-btn" id="sparkClaim">🎁 免费领取</button>':'<span class="sparkhint">'+(clmC?'已领取过':'还差 <b>'+(caC-pullsC)+'</b> 抽可免费领取')+'</span>')+'</div>');
@@ -821,6 +844,7 @@ function renderBannerInfo(){
   }
   var s300=$('spark300'); if(s300)s300.onclick=function(){ sparkExchange(300); };
   var s200=$('spark200'); if(s200)s200.onclick=function(){ sparkExchange(200); };
+  var s75=$('spark75'); if(s75)s75.onclick=function(){ sparkExchange(75); };
   var sClm=$('sparkClaim'); if(sClm)sClm.onclick=function(){ sparkClaim(); };
   var mbo=$('mBannerOpen'); if(mbo)mbo.onclick=openDrawer;
   var bcp=$('btnCopyPool'); if(bcp)bcp.onclick=function(){ copyBannerInfo(b); };
@@ -867,8 +891,11 @@ function updateRateNote(b){
 }
 var SPARK_N=24;
 function sparkTargets(b, cost){
+  if(!b.spark)return [];
+  if(b.limitedRules)return (b.limitedRules.exchange[cost]||[]).slice();
   if(cost===300)return b.collab?b.six.slice():b.limitedSix.slice();
-  return b.six.filter(function(n){ return b.limitedSix.indexOf(n)<0; });
+  if(cost===200)return b.six.filter(function(n){ return b.limitedSix.indexOf(n)<0; });
+  return [];
 }
 function sparkPickModal(b, list, title, onPick){
   if(!list.length){ toast('无可选干员'); return; }
@@ -880,7 +907,7 @@ function sparkPickModal(b, list, title, onPick){
     var owned=state.collection.indexOf(list[i])>=0;
     h.push('<div class="rup-card r'+o.rarity+(owned?' owned':'')+'" data-op="'+esc(list[i])+'"'+(owned?' title="已拥有：兑换将转化为潜能/资质凭证"':'')+'><img loading="lazy" src="'+esc(avUrl(o))+'" alt=""/>');
     h.push('<div class="rn">'+esc(o.name)+(owned?'（已有 · 兑换转潜能）':'')+'</div>');
-    h.push('<div class="rb">'+(b.limitedSix.indexOf(list[i])>=0?'限定':'当期')+'</div>');
+    h.push('<div class="rb">'+(b.limitedRules?(limitedOps[list[i]]?'限定':'可兑换/领取'):(b.limitedSix.indexOf(list[i])>=0?'限定':'当期'))+'</div>');
     h.push('<div class="rr">'+stars(o.rarity)+'</div></div>');
   }
   if(list.length>showAll)h.push('<button class="mini-btn" id="sparkMore" style="margin:8px auto;display:block">加载更多（'+(list.length-showAll)+' 名）</button>');
@@ -920,7 +947,7 @@ function sparkClaim(){
   if(state.claimed&&state.claimed[b.id]){ toast('本池已免费领取过当期限定'); return; }
   var pulls=(state.cnt||{})[b.id]||0;
   if(pulls<claimAt(b)){ toast('累计 '+pulls+' / '+claimAt(b)+' 抽，还差 '+(claimAt(b)-pulls)+' 抽可免费领取'); return; }
-  var list=b.collab?b.six.slice():b.limitedSix.slice();
+  var list=b.limitedRules?b.limitedRules.claim.slice():(b.collab?b.six.slice():b.limitedSix.slice());
   sparkPickModal(b, list, '🎁 免费领取当期'+(b.collab?'联动限定':'限定')+'（累计 '+pulls+' 抽 · 不消耗寻访数据契约）', function(opName, owned){
     addCol(opName);
     state.opCnt=state.opCnt||{}; state.opCnt[opName]=(state.opCnt[opName]||0)+1;

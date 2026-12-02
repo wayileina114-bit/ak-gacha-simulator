@@ -92,6 +92,20 @@ for (const b of banners) {
   const type = b.type;
   const isKernelRotation = type === 'zhongjian' && /^中坚干员轮换卡池\d+$/.test(b.name);
   const isCollab = COLLAB_POOL_NAMES.indexOf(b.name) >= 0;
+  const rules = (overrides.limitedRules || {})[b.name];
+  const limitedRules = rules && type === 'limited' && b.start.slice(0, 10) === rules.start ? rules : null;
+  if (limitedRules) {
+    const returning = Object.entries(limitedRules.returningSixWeights);
+    const exchange = Object.entries(limitedRules.exchange);
+    const exchanges = exchange.flatMap(([, names]) => names);
+    if (returning.some(([n, w]) => opMap[n]?.rarity !== 6 || f6.includes(n) || !Number.isSafeInteger(w) || w < 1) ||
+        exchange.some(([cost, names]) => !['75', '200', '300'].includes(cost) || !names.length ||
+          names.some(n => opMap[n]?.rarity !== (cost === '75' ? 5 : 6))) ||
+        new Set(exchanges).size !== exchanges.length ||
+        !limitedRules.claim.length || limitedRules.claim.some(n => !sixAll.some(s => s.limited && s.name === n))) {
+      throw new Error('Invalid limited rules for ' + b.name);
+    }
+  }
   outBanners.push({
     id: b.id || 'b' + bid,
     name: b.name.replace(/^【[^】]*】/, ''),
@@ -109,6 +123,7 @@ for (const b of banners) {
     // 常驻标准和编号中坚轮换的 6★ UP 合计占 50%；其他类型沿用原规则。
     rate6: f6.length < 2 ? 50 : (type === 'standard' || isKernelRotation ? 50 / f6.length : 35),
     spark: type === 'limited' || isCollab,
+    ...(limitedRules ? { limitedRules } : {}),
     ...(b.featuredGuarantee ? { featuredGuarantee: b.featuredGuarantee } : {}),
     ...(!isCollab && new Set(f6).size === 2 && b.name.includes('轮换卡池') &&
       ((type === 'standard' && (b.start || '') >= '2025-03-13') ||
