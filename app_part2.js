@@ -71,7 +71,7 @@ var SAVE_SLOT='1';
 function slotKey(){ return SAVE_SLOT==='1'?LS_KEY:('akgacha_slot_'+SAVE_SLOT); }
 function bkKey(){ return SAVE_SLOT==='1'?'akgacha_backup':('akgacha_backup_'+SAVE_SLOT); }
 function bkTKey(){ return SAVE_SLOT==='1'?'akgacha_backup_t':('akgacha_backup_t_'+SAVE_SLOT); }
-function defaultState(){ return { cur:null, jade:60000, theme:'default', pity:{}, featuredPity:{}, spark:{}, sel:{}, cnt:{}, opCnt:{}, fav:{}, favOps:{}, wish:[], history:[], collection:[], sparkEx:0, claimed:{} }; }
+function defaultState(){ return { cur:null, jade:60000, theme:'default', pity:{}, featuredPity:{}, firstTen:{}, spark:{}, sel:{}, cnt:{}, opCnt:{}, fav:{}, favOps:{}, wish:[], history:[], collection:[], sparkEx:0, claimed:{} }; }
 function canonicalBannerId(id){
   var aliases=DATA.bannerAliases;
   return aliases&&Object.prototype.hasOwnProperty.call(aliases,id)?aliases[id].id:id;
@@ -81,6 +81,7 @@ function normalizeState(s){
   if(typeof s.jade!=='number')s.jade=60000;
   if(!s.pity||typeof s.pity!=='object')s.pity={};
   if(!s.featuredPity||typeof s.featuredPity!=='object'||Array.isArray(s.featuredPity))s.featuredPity={};
+  if(!s.firstTen||typeof s.firstTen!=='object'||Array.isArray(s.firstTen))s.firstTen={};
   if(!s.spark||typeof s.spark!=='object')s.spark={};
   if(!s.sel||typeof s.sel!=='object')s.sel={};
   if(!s.cnt||typeof s.cnt!=='object')s.cnt={};
@@ -397,7 +398,7 @@ function pick6(b){
   if(ups.length&&r<share)return rnd(ups);
   var p6list=pool.p6.length?pool.p6:(ups.length?ups:poolStd(b, DATA.std6.concat(DATA.zj6||[])));
   if(b.type==='special'){
-    var st6=state.pity[pityKey(b)]||(state.pity[pityKey(b)]={fails:0,batch:[]});
+    var st6=state.pity[pityKey(b)]||(state.pity[pityKey(b)]={fails:0});
     if(!st6.got6){
       var unowned=p6list.filter(function(n){return state.collection.indexOf(n)<0;});
       if(unowned.length){ st6.got6=true; return rnd(unowned); }
@@ -423,24 +424,38 @@ function rollRar(p6){
   if(r<p6+R5+R4)return 4;
   return 3;
 }
+// First-ten progress belongs to the banner, not its six-star miss track.
+function firstTenProgress(b, priorPulls){
+  var saved=state.firstTen[b.id];
+  if(saved&&Number.isInteger(saved.pulls)&&saved.pulls>=0&&saved.pulls<=10&&typeof saved.hit==='boolean')return saved;
+  // Old saves can prove early results only when the matching history is complete.
+  // Never re-award the floor solely because the capped history lacks an old hit.
+  if(priorPulls>=10)return {pulls:10,hit:true};
+  var matching=0, hit=false;
+  for(var i=0;i<state.history.length;i++){
+    var e=state.history[i];
+    if(!e||e.bid!==b.id||!Number.isInteger(e.rar)||e.rar<3||e.rar>6)continue;
+    matching++; if(e.rar>=5)hit=true;
+  }
+  return {pulls:Math.min(10,Math.max(priorPulls,matching)),hit:hit||matching<priorPulls};
+}
+function rollBannerRarity(p6, priorPulls, hit){
+  var rar=rollRar(p6);
+  return priorPulls===9&&!hit?Math.max(5,rar):rar;
+}
 function pullOne(b){
   var pk=pityKey(b);
-  var st=state.pity[pk]||(state.pity[pk]={fails:0,batch:[]});
-  var p6=sixStarRate(st.fails);
-  var rar,i;
-  if(st.batch.length===9){
-    var has5=false;
-    for(i=0;i<st.batch.length;i++){ if(st.batch[i]>=5)has5=true; }
-    rar=has5?rollRar(p6):(Math.random()<p6?6:5);
-  }else{ rar=rollRar(p6); }
+  var st=state.pity[pk]||(state.pity[pk]={fails:0});
+  var priorPulls=Number((state.cnt||{})[b.id])||0;
+  var floor=firstTenProgress(b,priorPulls);
+  var rar=rollBannerRarity(sixStarRate(st.fails),floor.pulls,floor.hit);
   var op;
   if(rar===6){ op=pick6(b); st.fails=0; }
   else if(rar===5){ op=pick5(b); st.fails++; }
   else if(rar===4){ op=pick4(); st.fails++; }
   else{ op=pick3(); st.fails++; }
-  op=applyFeaturedGuarantee(b,state.featuredPity,rar,op,Number((state.cnt||{})[b.id])||0);
-  st.batch.push(rar);
-  if(st.batch.length===10)st.batch=[];
+  op=applyFeaturedGuarantee(b,state.featuredPity,rar,op,priorPulls);
+  if(floor.pulls<10||priorPulls<10)state.firstTen[b.id]={pulls:Math.min(10,floor.pulls+1),hit:floor.hit||rar>=5};
   if(b.spark)state.spark[b.id]=(state.spark[b.id]||0)+1;
   if(!state.cnt)state.cnt={};
   state.cnt[b.id]=(state.cnt[b.id]||0)+1;
@@ -459,7 +474,7 @@ function copyBannerInfo(b){
   var ups5=b.five.map(function(n){var o=opOf(n);return o?o.name:n;}).join('、')||'无';
   var cf=(state.pity[pityKey(b)]||{fails:0}).fails;
   var ups4=b.four&&b.four.length?b.four.map(function(n){var o=opOf(n);return o?o.name:n;}).slice(0,3).join('、'):'无';
-  var text=['【卡池信息】'+b.full,'时间：'+b.start+' ~ '+b.end,'类型：'+b.label,'UP 6★：'+ups6,'UP 5★：'+ups5,'UP 4★：'+ups4,'出率：6★2%（保底'+SIX_HARD_PITY+'抽）· 5★8% · 十连保底5★','当前保底：已抽 '+cf+' 抽 · 还剩 '+sixGuaranteedLeft(cf)+' 抽必出'].join(NL);
+  var text=['【卡池信息】'+b.full,'时间：'+b.start+' ~ '+b.end,'类型：'+b.label,'UP 6★：'+ups6,'UP 5★：'+ups5,'UP 4★：'+ups4,'出率：6★2%（保底'+SIX_HARD_PITY+'抽）· 5★8% · 本池前10抽至少1名5★或以上','当前保底：已抽 '+cf+' 抽 · 还剩 '+sixGuaranteedLeft(cf)+' 抽必出'].join(NL);
   var featuredNote=featuredProgressText(b,state.featuredPity,(state.cnt||{})[b.id]);
   if(featuredNote)text+=NL+featuredNote;
   var ta=document.createElement('textarea');
@@ -760,7 +775,7 @@ function bannerInfoHtml(b){
   }
   if(bkCnt>0)h.push('<div class="notice" style="color:var(--gold)">本池战绩：已抽 <b>'+bkCnt+'</b> 抽 · 出 6★ <b>'+bk6+'</b> 只'+(bkCnt>0?' · 6★率 <b>'+(bk6/bkCnt*100).toFixed(1)+'%</b>':'')+'</div>');
   if(b.collab)h.push('<div class="notice" style="color:#ff9a2e">🔗 联动限定寻访：联动干员仅当期获取，活动结束后不再复刻</div>');
-  h.push('<div class="notice">6★出率 <b>2%</b>（51抽起每抽+2%，'+SIX_HARD_PITY+'抽必出）· 5★出率 <b>8%</b>（十连保底5★以上）· 4★ 50% · 3★ 40%');
+  h.push('<div class="notice">6★出率 <b>2%</b>（51抽起每抽+2%，'+SIX_HARD_PITY+'抽必出）· 5★出率 <b>8%</b>（本池前10抽至少1名5★或以上）· 4★ 50% · 3★ 40%');
   var ups6=isSelect(b)?selUps(b,6):b.six;
   if(ups6.length===1)h.push(' · 当期6★占6★出率的 <b>50%</b>');
   else if(ups6.length>=2)h.push(' · 当期6★各占6★出率的 <b>'+(b.type==='zjselect'?35:b.rate6)+'%</b>');
@@ -857,7 +872,7 @@ function renderBannerInfo(){
     var pre6=b.six.slice(0,2), pj;
     for(pj=0;pj<pre6.length;pj++){ var po6=opOf(pre6[pj]); if(po6){ var pim=new Image(); pim.src=opArtT(po6); } }
   }
-  var brp=$('btnResetPity'); if(brp)brp.onclick=function(){ state.pity[pityKey(b)]={fails:0,batch:[]}; if(!b.rotationSelection)delete state.featuredPity[b.id]; save(); renderBannerInfo(); renderStats(); toast('已重置「'+esc(b.full)+'」的保底'); };
+  var brp=$('btnResetPity'); if(brp)brp.onclick=function(){ state.pity[pityKey(b)]={fails:0}; if(!b.rotationSelection)delete state.featuredPity[b.id]; save(); renderBannerInfo(); renderStats(); toast('已重置「'+esc(b.full)+'」的保底'); };
   var bcb=$('btnCopyBanner'); if(bcb)bcb.onclick=function(){ copyBannerInfo(b); };
   var bp=$('btnPool'); if(bp)bp.onclick=openPoolModal;
   var bos=$('btnOpenSel'); if(bos)bos.onclick=function(){ openSelModal(b); };
@@ -1514,7 +1529,7 @@ function simulatePull(){
   if(isSelect(b)){ var sChkS=getSel(b); if(sChkS.six.length<minSel(b,6)||sChkS.five.length<minSel(b,5)){ toast('选不满不能抽：至少需 '+minSel(b,6)+' 位6★ + '+minSel(b,5)+' 位5★'); openSelModal(b); return; } }
   var selHint=isSelect(b)?(' · 当前选择 '+esc(selShort(selKey(b)))):'';
   var h=['<h4 class="sect" style="margin-top:0">🧪 模拟抽卡 · '+esc(b.full)+selHint+'</h4>'];
-  h.push('<div class="notice">在独立保底进度上模拟 N 抽，展示 6★ 分布与保底触发情况，不影响真实存档与统计</div>'+(featuredTarget(b)?'<div class="notice">定向选调从 0 抽独立计算；起始保底只影响 6★ 出率。</div>':'')+'');
+  h.push('<div class="notice">在独立保底进度上模拟 N 抽，展示 6★ 分布与保底触发情况，不影响真实存档与统计；前10抽保底每轮独立计算</div>'+(featuredTarget(b)?'<div class="notice">定向选调从 0 抽独立计算；起始保底只影响 6★ 出率。</div>':'')+'');
   h.push('<div class="controls" style="margin-bottom:8px"><span class="notice">模拟抽数：</span><select id="simN"><option value="100">100</option><option value="500">500</option><option value="1000" selected>1000</option><option value="5000">5000</option></select><span class="notice">模拟次数：</span><select id="simT"><option value="5">5次</option><option value="10" selected>10次</option><option value="20">20次</option><option value="50">50次</option></select><span class="notice">起始保底：</span><input id="simStart" type="number" min="0" max="'+SIX_MAX_MISSES+'" value="0" style="width:64px;background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:6px 8px;font-size:13px"/><span class="notice">抽（垫刀）</span><button class="mini-btn" id="simGo">开始模拟</button><button class="mini-btn" id="simMulti">📊 模拟10次统计</button></div><div id="simOut"></div>');
   $('mBody').innerHTML=h.join('');
   openModalBox();
@@ -1526,22 +1541,16 @@ function simRunOnce(b, n, startFails){
   var sb={col:state.collection.slice(), got6:false, sel:{}, featuredPity:{}};
   var realSel=state.sel[b.id];
   if(isSelect(b)&&realSel){ sb.sel[b.id]={six:(realSel.six||[]).slice(), five:(realSel.five||[]).slice()}; }
-  var st={fails:clampSixMisses(startFails),batch:[]}, c6=0,c5=0,gaps=[],trig=0,up6=0,up5=0,pos6=[],i,j2,rar,op;
+  var st={fails:clampSixMisses(startFails)}, firstTenHit=false, c6=0,c5=0,gaps=[],trig=0,up6=0,up5=0,pos6=[],i,rar,op;
   for(i=0;i<n;i++){
     op=undefined;
-    var p6=sixStarRate(st.fails);
-    if(st.batch.length===9){
-      var has5=false;
-      for(j2=0;j2<st.batch.length;j2++){ if(st.batch[j2]>=5)has5=true; }
-      rar=has5?rollRar(p6):(Math.random()<p6?6:5);
-    }else rar=rollRar(p6);
+    rar=rollBannerRarity(sixStarRate(st.fails),i,firstTenHit);
+    if(i<10&&rar>=5)firstTenHit=true;
     if(rar===6){ c6++; if(st.fails>=SIX_MAX_MISSES)trig++; gaps.push(st.fails+1); pos6.push(i+1); st.fails=0; op=simPick6(b,sb); }
     else if(rar===5){ c5++; st.fails++; op=simPick5(b,sb); if(isUp5SB(b,op,sb))up5++; }
     else st.fails++;
     op=applyFeaturedGuarantee(b,sb.featuredPity,rar,op,i);
     if(rar===6&&isUp6SB(b,op,sb))up6++;
-    st.batch.push(rar);
-    if(st.batch.length===10)st.batch=[];
   }
   return {c6:c6,c5:c5,gaps:gaps,trig:trig,up6:up6,up5:up5,pos6:pos6};
 }
@@ -3108,7 +3117,7 @@ function openAbout(){
   __wikiBack=openAbout;
   var h=['<h4 class="sect" style="margin-top:0">ℹ️ 关于</h4>'];
   h.push('<div class="wikisec"><h4>📦 明日方舟 · 干员寻访模拟器 <b>v'+APP_VER+'</b></h4>');
-  h.push('<div class="notice">单文件 HTML 应用，无需安装。按官方规则模拟抽卡：6★ 2%（51抽起每抽+2%，'+SIX_HARD_PITY+'抽必出）· 5★ 8% · 十连保底5★ · 限定池300井兑换。</div>');
+  h.push('<div class="notice">单文件 HTML 应用，无需安装。按官方规则模拟抽卡：6★ 2%（51抽起每抽+2%，'+SIX_HARD_PITY+'抽必出）· 5★ 8% · 本池前10抽至少1名5★或以上 · 限定池300井兑换。</div>');
   h.push('<div class="notice">✅ 功能一览：往期全部 442 个卡池（含倒计时）· 自选UP池 · 联动池300井 · 保底共享规则 · 抽卡统计/周月报/成就 · 模拟抽卡（垫刀/UP命中/多轮分布）· Wiki实时数据（属性/技能/材料/档案/语音，六重回退+连通性检测）· 双干员对比 · 皮肤图鉴（缓存秒开）· 材料刷取（内置bilibili掉落数据+逐项推荐刷取关卡）· 存档导入导出/多槽位/体检 · 检查更新 · 批量心愿单 · 出货日历 · 六套主题</div>');
   h.push('</div>');
   h.push('<div class="wikisec"><h4>⌨️ 快捷键</h4><div class="notice">1 单抽 · 2 十连 · 3 抽到6★ · ←/→ 切卡池 · F 收藏卡池 · G 画廊 · S 统计 · H 寻访记录 · W 心愿单 · P 保底一览</div></div>');
@@ -4023,7 +4032,7 @@ function openAch(){
 }
 function openRules(){
   var NL=String.fromCharCode(10);
-  var txt=['【明日方舟干员寻访模拟器 · 规则说明】','','★ 出率（按官方规则模拟）','6★：2%（51抽起每抽+2%，'+SIX_HARD_PITY+'抽必出）','5★：8%（每次十连内必出5★以上）','4★：50% · 3★：40%','','★ 保底','· 常驻标准寻访之间保底共享；中坚寻访之间共享','· 限定/活动/联合行动/定向甄选各自独立','','★ UP 概率','· 单UP池：当期6★占6★出率的50%','· 双UP池（限定/标准轮换）：各占35%','· 定向甄选：只含选中的干员，等概率','· 中坚甄选：选2位各占35%','· 联合行动/跨年欢庆：池内等概率','','★ 限定寻访','· 每抽获得1张寻访数据契约','· 300契约可兑换限定干员，200契约兑换当期非限定6★','· 跨年欢庆池首次6★必为未拥有干员','','★ 工具功能','· 🛡 保底一览：所有卡池保底进度总览','· 🧪 模拟抽卡：独立保底模拟 N 抽，不污染存档','· 📊 抽卡报告：7天周报 / 30天月报 + 一键复制','· 💝 心愿单：集中查看心愿干员，抽到自动移出','· 🎨 主题切换：6套主题（黑金 / 深空蓝 / 龙门暖 / 源石绿 / 紫夜 / 绯红）','· 📖 Wiki数据：干员属性/技能/材料实时同步 PRTS','','★ 其他','· 快捷键：1 单抽 · 2 十连 · 3 抽到6★ · G 画廊 · S 统计 · H 寻访记录 · F 收藏卡池 · ? 规则','· 存档保存在浏览器本地，可导出/导入','· 干员立绘/头像为在线加载，需联网'].join(NL);
+  var txt=['【明日方舟干员寻访模拟器 · 规则说明】','','★ 出率（按官方规则模拟）','6★：2%（51抽起每抽+2%，'+SIX_HARD_PITY+'抽必出）','5★：8%（每个池前10抽至少1名5★或以上，仅一次）','4★：50% · 3★：40%','','★ 保底','· 常驻标准寻访之间保底共享；中坚寻访之间共享','· 限定/活动/联合行动/定向甄选各自独立','','★ UP 概率','· 单UP池：当期6★占6★出率的50%','· 双UP池（限定/标准轮换）：各占35%','· 定向甄选：只含选中的干员，等概率','· 中坚甄选：选2位各占35%','· 联合行动/跨年欢庆：池内等概率','','★ 限定寻访','· 每抽获得1张寻访数据契约','· 300契约可兑换限定干员，200契约兑换当期非限定6★','· 跨年欢庆池首次6★必为未拥有干员','','★ 工具功能','· 🛡 保底一览：所有卡池保底进度总览','· 🧪 模拟抽卡：独立保底模拟 N 抽，不污染存档','· 📊 抽卡报告：7天周报 / 30天月报 + 一键复制','· 💝 心愿单：集中查看心愿干员，抽到自动移出','· 🎨 主题切换：6套主题（黑金 / 深空蓝 / 龙门暖 / 源石绿 / 紫夜 / 绯红）','· 📖 Wiki数据：干员属性/技能/材料实时同步 PRTS','','★ 其他','· 快捷键：1 单抽 · 2 十连 · 3 抽到6★ · G 画廊 · S 统计 · H 寻访记录 · F 收藏卡池 · ? 规则','· 存档保存在浏览器本地，可导出/导入','· 干员立绘/头像为在线加载，需联网'].join(NL);
   var ls=txt.split(NL), rh=[];
   for(var i2=0;i2<ls.length;i2++){
     var ln2=ls[i2]; if(!ln2)continue;
@@ -4659,6 +4668,7 @@ function clearHistory(){
   state.collection=[];
   state.pity={};
   state.featuredPity={};
+  state.firstTen={};
   state.spark={};
   state.opCnt={};
   state.cnt={};

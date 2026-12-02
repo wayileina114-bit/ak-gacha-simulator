@@ -410,3 +410,55 @@ test('承诺 renders and wires each contract button at the correct threshold', (
   for (const id of ['spark75','spark200','spark300']) elements[id].onclick();
   assert.deepEqual(calls, [75, 200, 300]);
 });
+
+test('one first-ten floor per banner, independent of shared six-star pity', () => {
+  const {ctx, math, b} = bootstrap();
+  const old = ctx.bannerById('b0');
+  assert.equal(ctx.pityKey(b), ctx.pityKey(old));
+  math.random = () => 0.05;
+  assert.equal(ctx.pullOne(old).rar, 5);
+  math.random = () => 0.95;
+  const out = Array.from({length:20}, () => ctx.pullOne(b).rar);
+  assert.deepEqual(out, [3,3,3,3,3,3,3,3,3,5,3,3,3,3,3,3,3,3,3,3]);
+  assert.equal(ctx.state.pity.std.fails, 21);
+});
+
+test('a natural first-ten 5★ or 6★ satisfies the floor across save/reload', () => {
+  for (const [rng, rar] of [[0.05,5],[0.001,6]]) {
+    const {ctx, math, b, storage} = bootstrap();
+    math.random = () => rng;
+    assert.equal(ctx.pullOne(b).rar, rar);
+    ctx.save();
+    const reloaded = bootstrap(storage.get('akgacha_v2'));
+    reloaded.math.random = () => 0.95;
+    assert.deepEqual(Array.from({length:19}, () => reloaded.ctx.pullOne(reloaded.b).rar), Array(19).fill(3));
+  }
+});
+
+test('old saves preserve known first-ten progress without importing a shared batch', () => {
+  for (const [history, prior, expected] of [
+    [[{bid:'b0',rar:5}, ...Array.from({length:9},()=>({bid:bannerId,rar:3}))],9,5],
+    [[{bid:bannerId,rar:6}, ...Array.from({length:8},()=>({bid:bannerId,rar:3}))],9,3],
+    [[{bid:bannerId,rar:3}],9,3],
+    [[],19,3],
+  ]) {
+    const {ctx, math, b} = bootstrap(JSON.stringify({jade:60000,cnt:{[bannerId]:prior},history,pity:{std:{fails:12,batch:[3,3,3,3,3,3,3,3,3]}}}));
+    math.random=()=>0.95;
+    const oldHistory=JSON.stringify(ctx.state.history);
+    assert.equal(ctx.pullOne(b).rar,expected);
+    assert.equal(JSON.stringify(ctx.state.history),oldHistory);
+    assert.equal(ctx.state.pity.std.fails,13);
+  }
+});
+
+test('each isolated simulation starts with one first-ten floor and leaves live saves unchanged', () => {
+  const {ctx, math, b}=bootstrap();
+  math.random=()=>0.95;
+  ctx.pullOne(b);
+  const saved=JSON.stringify(ctx.state);
+  assert.equal(ctx.simRunOnce(b,9,0).c5,0);
+  assert.equal(ctx.simRunOnce(b,10,0).c5,1);
+  assert.equal(ctx.simRunOnce(b,20,0).c5,1);
+  assert.equal(ctx.simRunOnce(b,20,ctx.SIX_MAX_MISSES).c5,0);
+  assert.equal(JSON.stringify(ctx.state),saved);
+});
