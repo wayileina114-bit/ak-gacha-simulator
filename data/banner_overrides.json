@@ -2,13 +2,36 @@
   "limitedRules": {
     "【限定寻访·庆典】承诺": {
       "start": "2026-05-01",
-      "returningSixWeights": {"新约能天使": 5, "荒芜拉普兰德": 5, "维什戴尔": 5},
-      "exchange": {
-        "300": ["凯尔希·思衡托", "可露希尔", "新约能天使", "荒芜拉普兰德", "维什戴尔", "塑心", "缪尔赛思", "缄默德克萨斯"],
-        "200": ["归溟幽灵鲨", "耀骑士临光", "浊心斯卡蒂", "迷迭香", "W"],
-        "75": ["裂响"]
+      "returningSixWeights": {
+        "新约能天使": 5,
+        "荒芜拉普兰德": 5,
+        "维什戴尔": 5
       },
-      "claim": ["凯尔希·思衡托"]
+      "exchange": {
+        "75": [
+          "裂响"
+        ],
+        "200": [
+          "归溟幽灵鲨",
+          "耀骑士临光",
+          "浊心斯卡蒂",
+          "迷迭香",
+          "W"
+        ],
+        "300": [
+          "凯尔希·思衡托",
+          "可露希尔",
+          "新约能天使",
+          "荒芜拉普兰德",
+          "维什戴尔",
+          "塑心",
+          "缪尔赛思",
+          "缄默德克萨斯"
+        ]
+      },
+      "claim": [
+        "凯尔希·思衡托"
+      ]
     }
   },
   "banners": [
@@ -22,13 +45,76 @@
       "type": "event",
       "standardPity": true,
       "featuredGuarantee": 150,
-      "six": [{"name": "莫菲丝", "limited": false}],
-      "five": [{"name": "罗兰", "limited": false}, {"name": "杏仁", "limited": false}]
+      "six": [
+        {
+          "name": "莫菲丝",
+          "limited": false
+        }
+      ],
+      "five": [
+        {
+          "name": "罗兰",
+          "limited": false
+        },
+        {
+          "name": "杏仁",
+          "limited": false
+        }
+      ]
+    },
+    {
+      "id": "standard-2026-12-03-199",
+      "name": "干员轮换卡池199",
+      "start": "2026-12-03 04:00",
+      "end": "2026-12-17 03:59",
+      "type": "standard",
+      "six": [
+        {
+          "name": "司霆惊蛰",
+          "limited": false
+        },
+        {
+          "name": "仇白",
+          "limited": false
+        }
+      ],
+      "five": [
+        {
+          "name": "阿兰娜",
+          "limited": false
+        },
+        {
+          "name": "温米",
+          "limited": false
+        },
+        {
+          "name": "蒂比",
+          "limited": false
+        }
+      ]
     }
   ],
   "operators": [
-    {"name":"莫菲丝","rarity":6,"profZh":"术师","since":"2026-12-03","gain":"标准寻访"},
-    {"name":"罗兰","rarity":5,"profZh":"狙击","since":"2026-12-03","gain":"标准寻访"},
-    {"name":"初旬","rarity":5,"profZh":"医疗","since":"2026-12-02","gain":"活动获得"}
+    {
+      "name": "莫菲丝",
+      "rarity": 6,
+      "profZh": "术师",
+      "since": "2026-12-03",
+      "gain": "标准寻访"
+    },
+    {
+      "name": "罗兰",
+      "rarity": 5,
+      "profZh": "狙击",
+      "since": "2026-12-03",
+      "gain": "标准寻访"
+    },
+    {
+      "name": "初旬",
+      "rarity": 5,
+      "profZh": "医疗",
+      "since": "2026-12-02",
+      "gain": "活动获得"
+    }
   ]
 }
