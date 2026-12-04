@@ -5048,7 +5048,7 @@ function statHist(){
   if(statRange==='month'){ var mth=Date.now()-30*86400000; return hh.filter(function(x){ return x.t&&x.t>=mth; }); }
   return hh;
 }
-var APP_VER='12.51';
+var APP_VER='12.52';
 function verCmp(a, b){
   a=String(a||'0').split('.').map(function(x){return parseInt(x,10)||0;});
   b=String(b||'0').split('.').map(function(x){return parseInt(x,10)||0;});
