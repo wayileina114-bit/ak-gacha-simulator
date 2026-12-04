@@ -1,6 +1,6 @@
 # 明日方舟抽卡模拟器（Arknights Gacha Simulator）
 
-![version](https://img.shields.io/badge/version-v12.51-blue) ![banners](https://img.shields.io/badge/卡池-444-orange) ![ops](https://img.shields.io/badge/干员-412-brightgreen) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
+![version](https://img.shields.io/badge/version-v12.52-blue) ![banners](https://img.shields.io/badge/卡池-444-orange) ![ops](https://img.shields.io/badge/干员-412-brightgreen) ![license](https://img.shields.io/badge/license-MIT-lightgrey)
 
 > 单文件 HTML 的明日方舟抽卡模拟器 · 自选历史卡池 · 干员立绘 · 抽卡统计 · 皮肤图鉴
 
